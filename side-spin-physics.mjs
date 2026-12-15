@@ -44,6 +44,9 @@ export const PHYS_CUSHION_TANGENTIAL_FRICTION = 0.2;
 /** Empirical damping applied to sideOmega after the friction impulse.
  *  The impulse itself can transfer tangential motion into spin. */
 export const PHYS_CUSHION_SIDE_SPIN_RETENTION = 0.55;
+// Blend out the mirror-route approximation below a modest amount of side spin.
+// This is a numerical model transition, not a measured cushion constant.
+const CUSHION_SIDE_SPIN_BLEND_END = 20; // rad/s
 
 // ==================== PURE FUNCTIONS ====================
 
@@ -128,16 +131,13 @@ export function calcCushionBounce(vn, vt, sideOmega, ballRadius, cushionRestitut
   // Normal rebound: standard reflection with restitution
   const vnOut = -vn * cushionRestitution;
 
-  // Geometric training approximation retained for the existing no-english routes:
-  // scale both components by e to preserve the mirror angle. This special case
-  // is not a physical zero-spin limit of the friction model below.
-  if (Math.abs(sideOmega) < 0.01) {
-    return {
-      vnOut,
-      vtOut: vt * cushionRestitution, // scale tangential too (preserves angle)
-      sideOmegaOut: 0,
-    };
-  }
+  // Preserve the geometric training approximation for a center strike, but
+  // fade it out continuously as side spin grows. The previous hard switch
+  // could change the rebound angle abruptly from nearly identical shots.
+  const mirrorTangential = vt * cushionRestitution;
+  if (sideOmega === 0) return { vnOut, vtOut: mirrorTangential, sideOmegaOut: 0 };
+  const spinFraction = Math.min(1, Math.abs(sideOmega) / CUSHION_SIDE_SPIN_BLEND_END);
+  const spinWeight = spinFraction * spinFraction * (3 - 2 * spinFraction);
 
   // Relative tangential sliding speed at contact patch
   // Contact is at -r*n, so omega×(-r*n) contributes -sideOmega*r along t.
@@ -184,10 +184,12 @@ export function calcCushionBounce(vn, vt, sideOmega, ballRadius, cushionRestitut
   // It reduces energy but is not a resolved model of cushion deformation/contact height.
   const finalSideOmega = sideOmegaOut * PHYS_CUSHION_SIDE_SPIN_RETENTION;
 
+  // Both responses dissipate energy. Their convex blend remains passive and
+  // leaves the full friction response unchanged outside the transition band.
   return {
     vnOut,
-    vtOut,
-    sideOmegaOut: finalSideOmega,
+    vtOut: mirrorTangential + spinWeight * (vtOut - mirrorTangential),
+    sideOmegaOut: spinWeight * finalSideOmega,
   };
 }
 
