@@ -39,7 +39,7 @@ test('free flight stops at the analytic position and is independent of partition
   close(free.x, 550); close(free.y, 500);
 });
 
-test('a 10 m/s cut takes its exact line of centres at impact, not at the end of the tick', async () => {
+test('a 10 m/s cut resolves the exact contact vertex before applying throw, even on a graze', async () => {
   for (const [dx, dy] of [[52, R], [2.78, 57.13], [2.78, -57.13]]) {
     const app = await createApp();
     const setup = [ball({ type: 'cue' }), ball({ type: 'target', x: 500 + dx, y: 600 + dy })];
@@ -48,9 +48,12 @@ test('a 10 m/s cut takes its exact line of centres at impact, not at the end of 
     app.advance(1000 / 60);
     const target = app.run('simPhysicsBodies[1]');
     assert.ok(target.vx > 0, 'the substep endpoints can both miss the very thin graze');
-    close(Math.atan2(target.vy, target.vx), Math.asin(dy / (2 * R)));
     const vertex = app.run('physicsTrails[0].points[1]');
     close(vertex.x, 500 + dx - Math.sqrt((2 * R) ** 2 - dy ** 2));
+    const normal = Math.atan2(600 + dy - vertex.y, 500 + dx - vertex.x);
+    close(normal, Math.asin(dy / (2 * R)));
+    const throwAngle = (normal - Math.atan2(target.vy, target.vx)) * Math.sign(dy);
+    assert.ok(throwAngle > 0 && throwAngle < 0.02, 'fast cut throws slightly towards the cue path');
   }
 });
 

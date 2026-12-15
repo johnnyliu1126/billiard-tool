@@ -17,17 +17,24 @@ import {
   PHYS_CUSHION_SIDE_SPIN_RETENTION,
 } from '../side-spin-physics.mjs';
 
-describe('calcCushionRestitution — Chinese eight-ball baseline', () => {
-  it('uses the public effective rail baseline for normal-speed shots', () => {
-    assert.equal(calcCushionRestitution(0), 0.83);
-    assert.equal(calcCushionRestitution(2500), 0.83);
+describe('calcCushionRestitution — normal impact speed', () => {
+  it('matches the Fig. 9 rebound-speed fit only within its 0.28–3.5 m/s range', () => {
+    // Expected rebound speeds (mm/s), not guessed restitution coefficients.
+    for (const [speed, rebound] of [[280, 214.50432], [1000, 948], [2500, 2184.075], [3500, 2788.875]]) {
+      assert.ok(Math.abs(speed * calcCushionRestitution(speed) - rebound) < 1e-8);
+      assert.equal(calcCushionRestitution(-speed), calcCushionRestitution(speed));
+    }
   });
 
-  it('softens the rail progressively above the rigid-model range', () => {
-    const medium = calcCushionRestitution(5250);
-    assert.ok(Math.abs(medium - 0.795) < 1e-12);
+  it('uses continuous, bounded estimates rather than continuing the fit outside the sample', () => {
+    assert.equal(calcCushionRestitution(0), calcCushionRestitution(280));
+    const mid = (calcCushionRestitution(3500) + 0.76) / 2;
+    assert.ok(Math.abs(calcCushionRestitution(5750) - mid) < 1e-12);
     assert.equal(calcCushionRestitution(8000), 0.76);
     assert.equal(calcCushionRestitution(12000), 0.76);
+    for (const speed of [280, 3500, 8000]) {
+      assert.ok(Math.abs(calcCushionRestitution(speed + 1e-5) - calcCushionRestitution(speed - 1e-5)) < 1e-7);
+    }
   });
 });
 
