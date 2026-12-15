@@ -154,3 +154,41 @@ test('stationary and pocketed balls do not accumulate zero-length trail segments
   assert.equal(app.run('physicsTrails[1].points.length'), 2);
   assert.equal(app.run('physicsTrails[1].points[1].x'), 2540);
 });
+
+test('high-speed rebounds remain continuous across the near-zero side-spin transition on all four rails', () => {
+  const rails = [
+    ['top', 650, R + 3, 0, 1],
+    ['bottom', 650, TABLE_H - R - 3, 0, -1],
+    ['left', R + 3, 430, 1, 0],
+    ['right', TABLE_W - R - 3, 430, -1, 0],
+  ];
+  const spins = [-0.03, -0.015, -0.005, 0, 0.005, 0.015, 0.03];
+  const energy = (vx, vy, w) => (vx * vx + vy * vy) / 2 + (R * w) ** 2 / 5;
+  for (const [rail, x, y, nx, ny] of rails) {
+    for (const speed of [7000, 8000, 10000]) {
+      for (const angle of [15, 30, 45, 60, 75]) {
+        for (const sign of [-1, 1]) {
+          const vn = -speed * Math.cos(angle * Math.PI / 180);
+          const vt = sign * speed * Math.sin(angle * Math.PI / 180);
+          const vx = vn * nx - vt * ny;
+          const vy = vn * ny + vt * nx;
+          const rebounds = spins.map(sideOmega => {
+            const moving = ball({ x, y, vx, vy, sideOmega });
+            const hits = [];
+            assert.equal(stepSimulation([moving], 1 / 60, {
+              onCushion(b, name) {
+                hits.push(name);
+                assert.ok(energy(b.vx, b.vy, b.sideOmega) <= energy(vx, vy, sideOmega) + 1e-6);
+              },
+            }), true);
+            assert.deepEqual(hits, [rail]);
+            assert.equal(moving.pocketed, false);
+            return Math.atan2(-moving.vx * ny + moving.vy * nx, moving.vx * nx + moving.vy * ny) * 180 / Math.PI;
+          });
+          const spread = Math.max(...rebounds) - Math.min(...rebounds);
+          assert.ok(spread < 0.01, `${rail}, ${speed} mm/s, ${sign * angle}°: rebound spread ${spread}°`);
+        }
+      }
+    }
+  }
+});
