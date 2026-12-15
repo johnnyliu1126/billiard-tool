@@ -91,12 +91,27 @@ function rebound(a, rail, hooks) {
   else a.x = rail.x1;
   const incoming = -(a.vx * nx + a.vy * ny);
   if (incoming <= SPEED_EPS) return;
-  const e = calcCushionRestitution(Math.hypot(a.vx, a.vy));
+  const tangentIn = a.vy * nx - a.vx * ny;
+  const e = calcCushionRestitution(incoming);
   const reflected = reflectVelocityWithSideSpin(a.vx, a.vy, a.sideOmega, nx, ny, a.r, e);
   a.vx = reflected.vx; a.vy = reflected.vy;
   a.sideOmega = reflected.sideOmega;
   a.wx *= 0.55; a.wy *= 0.55; // existing horizontal-spin retention approximation
-  hooks.onCushion?.(a, rail.name, incoming);
+  // Angles from the rail normal in radians, unsigned, just before/after
+  // contact. Neither launch speed nor post-impact cloth drag enters here.
+  hooks.onCushion?.(a, rail.name, incoming, {
+    speedIn: Math.hypot(incoming, tangentIn),
+    speedOut: Math.hypot(a.vx, a.vy),
+    angleIn: Math.atan2(Math.abs(tangentIn), incoming),
+    angleOut: Math.atan2(Math.abs(a.vy * nx - a.vx * ny), a.vx * nx + a.vy * ny),
+  });
+}
+
+// Alciatore/Marlow speed-dependent ball friction, as parameterized in
+// https://link.springer.com/article/10.1007/s11071-021-07117-4 Eq. (3.8).
+// Argument is the relative speed of the two contact patches, NOT shot speed.
+function ballFriction(slipSpeed) {
+  return 0.009951 + 0.108 * Math.exp(-1.088 * slipSpeed / 1000);
 }
 
 function collide(a, b, hooks) {
@@ -109,11 +124,33 @@ function collide(a, b, hooks) {
   b.x += nx * correction; b.y += ny * correction;
   const speed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
   if (speed <= SPEED_EPS) return;
-  // Equal mass, frictionless contact: the impulse acts only on the normal.
-  // Horizontal spin survives the collision and can generate follow or draw.
-  const impulse = speed * (1 + BALL_RESTITUTION) / 2;
-  a.vx -= impulse * nx; a.vy -= impulse * ny;
-  b.vx += impulse * nx; b.vy += impulse * ny;
+  // Equal masses. With t = (-ny, nx), opposing contact radii mean both
+  // surface rotations ADD to the relative slip, including follow/draw.
+  const tx = -ny, ty = nx;
+  const slipT = (a.vx - b.vx) * tx + (a.vy - b.vy) * ty +
+    a.r * a.sideOmega + b.r * b.sideOmega;
+  const slipZ = a.r * (a.wx * ny - a.wy * nx) + b.r * (b.wx * ny - b.wy * nx);
+  const slip = Math.hypot(slipT, slipZ);
+  const normal = speed * (1 + BALL_RESTITUTION) / 2;
+
+  // Coulomb impulse per unit mass, capped at sticking: two translations
+  // plus two sphere rotations (I = 2mr²/5) give 2 + 2*(5/2) = 7.
+  // See https://drdavepoolinfo.com/technical_proofs/new/TP_A-14.pdf
+  const scale = slip > 0 ? Math.min(1 / 7, ballFriction(slip) * normal / slip) : 0;
+  const tangent = slipT * scale, vertical = slipZ * scale;
+  const jx = normal * nx + tangent * tx, jy = normal * ny + tangent * ty;
+  a.vx -= jx; a.vy -= jy;
+  b.vx += jx; b.vy += jy;
+
+  // Opposite impulses at opposing radii give both balls the same torque.
+  // Apply the spin change from the vertical impulse but project translation
+  // onto the table: this planar model cannot simulate lift or a jump.
+  for (const ball of [a, b]) {
+    const k = 2.5 / ball.r;
+    ball.sideOmega -= k * tangent;
+    ball.wx += k * vertical * tx;
+    ball.wy += k * vertical * ty;
+  }
   hooks.onBall?.(a, b, speed);
 }
 

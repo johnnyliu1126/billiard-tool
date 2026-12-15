@@ -19,14 +19,13 @@
  *  This is an uncalibrated model parameter; actual deflection depends on the cue. */
 export const PHYS_SQUIRT_MAX_ANGLE = 0.018; // ~1.0°
 
-// Chinese eight-ball baseline. The 0.83 low-speed value is close to the
-// published effective rail result (~0.818) and the open-source Chinese-eight
-// baseline. Above the 2.5 m/s rigid-cushion range, progressively soften the
-// simplified response instead of extrapolating the low-speed coefficient.
+// The geometric route ranker has no impact speed. Keep its nominal estimate
+// separate from the speed-dependent rebound used during actual simulation.
 export const PHYS_CUSHION_E_LOW = 0.83;
 export const PHYS_CUSHION_E_HIGH = 0.76;
-export const PHYS_CUSHION_RIGID_LIMIT = 2500; // mm/s
-export const PHYS_CUSHION_HIGH_SPEED = 8000; // mm/s
+export const PHYS_CUSHION_HIGH_SPEED = 8000; // mm/s, modeling limit, not a measurement
+const RAIL_FIT_MIN = 280; // mm/s
+const RAIL_FIT_MAX = 3500; // mm/s
 
 /** Maximum initial sideOmega (rad/s) at full side spin. This is the angular
  *  velocity around the vertical (table-normal) axis. Scales with shot speed. */
@@ -44,19 +43,29 @@ export const PHYS_CUSHION_TANGENTIAL_FRICTION = 0.2;
 /** Empirical damping applied to sideOmega after the friction impulse.
  *  The impulse itself can transfer tangential motion into spin. */
 export const PHYS_CUSHION_SIDE_SPIN_RETENTION = 0.55;
-// Blend out the mirror-route approximation below a modest amount of side spin.
-// This is a numerical model transition, not a measured cushion constant.
-const CUSHION_SIDE_SPIN_BLEND_END = 20; // rad/s
+// Transition from the zero-spin mirror approximation in terms of current
+// rim speed / translation speed. 0.2 is a model choice, not a measured ratio.
+const CUSHION_SPIN_RATIO_BLEND_END = 0.2;
 
 // ==================== PURE FUNCTIONS ====================
 
-export function calcCushionRestitution(speed) {
-  const magnitude = Math.abs(Number.isFinite(speed) ? speed : 0);
-  if (magnitude <= PHYS_CUSHION_RIGID_LIMIT) return PHYS_CUSHION_E_LOW;
-  if (magnitude >= PHYS_CUSHION_HIGH_SPEED) return PHYS_CUSHION_E_HIGH;
-  const ratio = (magnitude - PHYS_CUSHION_RIGID_LIMIT) /
-    (PHYS_CUSHION_HIGH_SPEED - PHYS_CUSHION_RIGID_LIMIT);
-  return PHYS_CUSHION_E_LOW + ratio * (PHYS_CUSHION_E_HIGH - PHYS_CUSHION_E_LOW);
+/**
+ * Mathavan, Jackson & Parkin (2009), Fig. 9: effective rebound speed fit
+ * from 31 perpendicular, near-rolling, near-zero-sidespin shots (m/s).
+ * https://drdavepoolinfo.com/physics_articles/ajp_09_hsv_article.pdf
+ * Applying it to the normal component of a sliding, oblique or spinning
+ * impact is an approximation, not a measured coefficient for that shot.
+ * Below 0.28 m/s hold the endpoint ratio (avoid the polynomial intercept);
+ * above 3.5 m/s interpolate to the legacy high-speed estimate, then hold.
+ */
+export function calcCushionRestitution(normalSpeed) {
+  const speed = Math.abs(Number.isFinite(normalSpeed) ? normalSpeed : 0);
+  if (speed >= PHYS_CUSHION_HIGH_SPEED) return PHYS_CUSHION_E_HIGH;
+  const v = Math.min(RAIL_FIT_MAX, Math.max(RAIL_FIT_MIN, speed)) / 1000;
+  const ratio = 1.131 - 0.0877 * v - 0.0953 / v;
+  if (speed <= RAIL_FIT_MAX) return ratio;
+  const blend = (speed - RAIL_FIT_MAX) / (PHYS_CUSHION_HIGH_SPEED - RAIL_FIT_MAX);
+  return ratio + blend * (PHYS_CUSHION_E_HIGH - ratio);
 }
 
 /**
@@ -136,7 +145,10 @@ export function calcCushionBounce(vn, vt, sideOmega, ballRadius, cushionRestitut
   // could change the rebound angle abruptly from nearly identical shots.
   const mirrorTangential = vt * cushionRestitution;
   if (sideOmega === 0) return { vnOut, vtOut: mirrorTangential, sideOmegaOut: 0 };
-  const spinFraction = Math.min(1, Math.abs(sideOmega) / CUSHION_SIDE_SPIN_BLEND_END);
+  // The same remaining angular velocity matters more to a slowly moving
+  // ball. Use the state at contact, not tip offset or original shot speed.
+  const spinRatio = Math.abs(sideOmega) * ballRadius / Math.hypot(vn, vt);
+  const spinFraction = Math.min(1, spinRatio / CUSHION_SPIN_RATIO_BLEND_END);
   const spinWeight = spinFraction * spinFraction * (3 - 2 * spinFraction);
 
   // Relative tangential sliding speed at contact patch
