@@ -2,496 +2,339 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>中式八球解球工具</title>
 
 
 <style>
   :root {
-    --bg: #1a1a2e;
-    --surface: #16213e;
-    --accent: #e94560;
-    --gold: #f0c040;
-    --text: #e0e0e0;
+    color-scheme: dark;
+    --bg: #09171d; --surface: #10232b; --edge: #294047;
+    --accent: #64e6bc; --gold: #f5cf7c; --text: #eaf5f5; --muted: #abc0c5;
+    --gutter: clamp(10px, 2.6vw, 24px);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  [hidden], .hidden { display: none !important; }
   body {
-    background: var(--bg);
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    overflow: hidden;
-    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
+    color: var(--text); background: var(--bg);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    -webkit-text-size-adjust: 100%;
   }
+  #workbench {
+    display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+    background: radial-gradient(ellipse at 50% 35%, #153440 0, #0a1b22 55%, #09171d 100%);
+  }
+  button, input, select, summary { font: inherit; }
+  button, summary, input[type=range] { cursor: pointer; touch-action: manipulation; }
+  button, canvas, summary { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  button, .btn {
+    min-height: 40px; padding: 6px 11px; border: 1px solid var(--edge); border-radius: 10px;
+    background: #172e37; color: #d2e1e5; font-size: 13px; white-space: nowrap;
+    transition: background-color .12s, border-color .12s, transform .12s;
+  }
+  button:disabled { opacity: .47; cursor: default; }
+  button:not(:disabled):active { transform: scale(.975); }
+  button.active, button.selected, button[aria-pressed=true]:not(.sound-toggle) {
+    background: #143e39; border-color: var(--accent); color: #f0fff9;
+  }
+  button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, canvas:focus-visible {
+    outline: 3px solid var(--gold); outline-offset: 2px;
+  }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: #06211e; font-weight: 700; }
+  .btn.simulate, .btn.modal-sim { background: #234b48; border-color: #46847b; color: #d3fff1; font-weight: 650; }
+  .btn.simulate[data-running=true] { background: #5a2d30; border-color: #eb8e90; color: #ffe3e3; }
   .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    background: var(--surface);
-    flex-wrap: wrap;
-    justify-content: center;
-    border-bottom: 1px solid rgba(255,255,255,0.1);
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center;
+    padding: max(9px,env(safe-area-inset-top)) var(--gutter) 10px;
+    border-bottom: 1px solid var(--edge); background: #0c1f27;
   }
-  .toolbar .section { display: flex; gap: 4px; align-items: center; }
-  .toolbar .label {
-    color: #888; font-size: 11px; margin-right: 2px; white-space: nowrap;
+  .brand { width: 100%; display: flex; align-items: center; gap: 8px; }
+  .brand strong { font-size: 17px; letter-spacing: .07em; white-space: nowrap; }
+  .brand-logo {
+    display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+    background: #f5f6ed; color: #0a161d; border: 5px solid #10171b; box-shadow: 0 0 0 1px #52737c;
+    font: 800 13px/1 system-ui;
   }
-  .btn {
-    border: 1.5px solid rgba(255,255,255,0.25);
-    background: rgba(255,255,255,0.06);
-    color: #ccc;
-    padding: 6px 12px;
-    border-radius: 20px;
-    font-size: 13px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all 0.15s;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .btn:active { transform: scale(0.95); }
-  .btn.active { border-color: var(--accent); background: rgba(233,68,96,0.2); color: #fff; }
-  .btn.ball-cue { min-width: 42px; text-align: center; }
-  .btn.ball-target { min-width: 42px; text-align: center; }
-  .btn.ball-obstacle { min-width: 42px; text-align: center; }
-  .btn.ball-pocket { min-width: 42px; text-align: center; }
-  .btn.photo-btn { border-color: rgba(69,214,162,.35); color: #83e8c2; }
+  .brand-actions { display: flex; gap: 5px; margin-left: auto; }
+  .brand-actions button { min-height: 34px; color: #bee7db; padding: 4px 9px; background: transparent; font-size: 12px; }
+  .toolbar .section { width: min(100%, 576px); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .section .btn { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 5px 1px; }
+  .ball-icon { width: 13px; height: 13px; flex: none; border-radius: 50%; box-shadow: inset 2px 2px 4px #ffffff42; }
+  .ball-cue .ball-icon { background: #f9f8ee; }
+  .ball-target .ball-icon { background: #4387ff; }
+  .ball-obstacle .ball-icon { background: #ef4b59; }
+  .ball-pocket .ball-icon { background: #050d12; border: 2px solid var(--gold); box-shadow: none; }
+  .photo-btn { color: var(--accent); }
   .canvas-wrap {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    overflow: hidden;
+    position: relative; flex: 1 0 auto; min-height: clamp(180px, 55vw, 330px); overflow: hidden;
   }
-  canvas {
-    display: block;
-    touch-action: none;
+  canvas { display: block; touch-action: none; -webkit-touch-callout: none; }
+  #canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  .route-info, .route-advice, .route-selector, .route-details {
+    width: min(calc(100% - 2 * var(--gutter)), 920px); margin: 0 auto;
   }
-  .bottom-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    background: var(--surface);
-    justify-content: center;
-    border-top: 1px solid rgba(255,255,255,0.1);
-    flex-wrap: wrap;
-  }
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    padding: 8px 18px;
-  }
-  .btn.simulate {
-    background: #2e7d32;
-    border-color: #2e7d32;
-    color: #fff;
-    font-weight: 600;
-    padding: 8px 18px;
-  }
-  .btn.danger {
-    background: rgba(255,255,255,0.08);
-    border-color: rgba(255,255,255,0.2);
-  }
-  .btn.sound-toggle {
-    width: 34px; height: 34px;
-    padding: 0;
-    font-size: 14px;
-    line-height: 34px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.2);
-    cursor: pointer;
-    transition: all 0.15s;
-    flex-shrink: 0;
-    text-align: center;
-  }
-  .btn.sound-toggle.muted { opacity: 0.4; background: rgba(255,255,255,0.03); }
-  .cue-controls {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    background: rgba(0,0,0,0.2);
-    justify-content: center;
-    flex-wrap: wrap;
-    border-top: 1px solid rgba(255,255,255,0.05);
-    font-size: 11px;
-  }
-  .cue-controls .ctrl-group {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-  }
-  .cue-controls .ctrl-label {
-    color: #888;
-    font-size: 10px;
-    white-space: nowrap;
-    min-width: 22px;
-  }
-  .cue-controls input[type="range"] {
-    -webkit-appearance: none;
-    width: 70px;
-    height: 4px;
-    border-radius: 2px;
-    background: rgba(255,255,255,0.2);
-    outline: none;
-  }
-  .cue-controls input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--accent);
-    cursor: pointer;
-  }
-  .cue-controls .speed-val {
-    color: #fff;
-    font-size: 11px;
-    min-width: 28px;
-    text-align: center;
-    font-weight: 600;
-  }
-  .btn-sm {
-    padding: 4px 10px;
-    font-size: 11px;
-    border-radius: 14px;
-    border: 1.5px solid rgba(255,255,255,0.2);
-    background: rgba(255,255,255,0.05);
-    color: #aaa;
-    cursor: pointer;
-    white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .btn-sm.active { border-color: var(--gold); background: rgba(240,192,64,0.15); color: var(--gold); }
-  .btn-sm:active { transform: scale(0.95); }
   .route-info {
-    color: #aaa;
-    font-size: 11px;
-    text-align: center;
-    padding: 4px;
-    min-height: 20px;
+    color: #d0e7eb; text-align: center; min-height: 34px; padding: 7px 8px;
+    font-size: 13px; border-radius: 9px; background: #152c35;
   }
-  .route-selector {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px;
-    justify-content: center;
-    flex-wrap: wrap;
-    min-height: 28px;
+  .route-info.error, .error { color: #ffadb0; }
+  .route-info.success, .success { color: var(--accent); }
+  .route-details { font-size: 12px; line-height: 1.55; color: var(--muted); }
+  .route-details summary { text-align: center; padding: 5px; color: #badad5; }
+  .route-advice { width: 100%; text-align: center; padding: 0 4px 6px; }
+  .route-selector, .photo-targets {
+    display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: thin;
+    overscroll-behavior-x: contain; padding: 5px 3px 8px;
   }
-  .route-selector.hidden { display: none; }
-  .route-chip {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
-    border-radius: 14px;
-    border: 2px solid transparent;
-    background: rgba(255,255,255,0.05);
-    color: #ccc;
-    cursor: pointer;
-    font-size: 10px;
-    white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
-    transition: all 0.15s;
+  .route-chip, .photo-target-chip { display: inline-flex; flex-shrink: 0; gap: 6px; align-items: center; }
+  .route-chip { min-height: 38px; font-variant-numeric: tabular-nums; }
+  .route-chip:first-child { margin-left: auto; }
+  .route-chip:last-child { margin-right: auto; }
+  .route-chip .dot, .photo-target-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+  .route-chip .dist { color: #afc9cb; font-size: 11px; }
+  .bottom-bar, .cue-controls {
+    display: grid; align-items: center; justify-content: center; gap: 8px; background: var(--surface);
+    border-top: 1px solid var(--edge); padding: 9px var(--gutter); grid-template-columns: minmax(0, 570px);
   }
-  .route-chip.selected {
-    border-color: #fff;
-    background: rgba(255,255,255,0.12);
-    color: #fff;
-    font-weight: 600;
-    box-shadow: 0 0 8px rgba(255,255,255,0.15);
-  }
-  .route-chip:active { transform: scale(0.95); }
-  .route-chip .dot {
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-  .route-chip .dist { color: #888; font-size: 9px; }
-
-  /* Aiming Modal */
-  .modal-overlay {
-    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(0,0,0,0.78); z-index: 100;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .modal-overlay.hidden { display: none; }
-  .modal-content {
-    background: var(--surface); border-radius: 16px; padding: 14px 16px;
-    max-width: 370px; width: 92vw; max-height: 88vh; overflow-y: auto;
-    border: 1px solid rgba(255,255,255,0.1);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
-  }
-  .modal-header {
-    display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 10px; color: #fff; font-weight: 600; font-size: 15px;
-  }
-  .modal-close {
-    background: none; border: none; color: #888; font-size: 22px;
-    cursor: pointer; padding: 0 4px; line-height: 1;
-  }
-  .modal-body { display: flex; flex-direction: column; gap: 10px; }
-  .modal-footer {
-    display: flex; gap: 8px; justify-content: flex-end;
-    margin-top: 14px; padding-top: 10px;
-    border-top: 1px solid rgba(255,255,255,0.08);
-  }
-  .aim-section { display: flex; flex-direction: column; gap: 5px; align-items: center; }
-  .aim-label { color: #aaa; font-size: 11px; text-align: center; width: 100%; }
-  .aim-label .hint { color: #666; font-size: 9px; }
-  .cue-face-wrap {
-    position: relative; width: 150px; height: 150px;
-    display: flex; align-items: center; justify-content: center;
-  }
-  #cueFaceCanvas {
-    border-radius: 50%; background: #1a1a1a;
-    cursor: pointer; touch-action: none;
-  }
-  .cue-face-hints {
-    display: flex; justify-content: space-between; width: 155px;
-    font-size: 9px; color: #555; margin-top: 2px;
-  }
-  .cushion-adjust-info {
-    font-size: 10px; color: var(--gold); text-align: center;
-    padding: 3px; min-height: 16px;
-  }
-  .modal-controls {
-    display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap;
-  }
-  .speed-val { color: #fff; font-size: 11px; min-width: 32px; text-align: center; font-weight: 600; }
-  .modal-controls input[type="range"] {
-    -webkit-appearance: none; width: 80px; height: 4px;
-    border-radius: 2px; background: rgba(255,255,255,0.2); outline: none;
-  }
-  .modal-controls input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; width: 18px; height: 18px;
-    border-radius: 50%; background: var(--accent); cursor: pointer;
-  }
-  .btn-sel {
-    padding: 5px 12px; font-size: 11px; border-radius: 14px;
-    border: 1.5px solid rgba(255,255,255,0.2);
-    background: rgba(255,255,255,0.05); color: #aaa;
-    cursor: pointer; white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .btn-sel.active { border-color: var(--gold); background: rgba(240,192,64,0.15); color: var(--gold); }
-  .btn-sel:active { transform: scale(0.95); }
-  .btn.modal-sim {
-    background: #2e7d32; border-color: #2e7d32; color: #fff;
-    font-weight: 600; padding: 8px 20px; font-size: 14px;
-  }
-  .photo-modal-content { max-width: 680px; }
-  .photo-guide {
-    color: #9fb0c4; font-size: 11px; line-height: 1.55;
-    background: rgba(69,214,162,.07); border: 1px solid rgba(69,214,162,.14);
-    padding: 9px 11px; border-radius: 10px;
-  }
-  .photo-preview-wrap {
-    position: relative; overflow: hidden; border-radius: 12px; min-height: 130px;
-    display: grid; place-items: center; background: #08121a;
-    border: 1px solid rgba(255,255,255,.1);
-  }
-  #photoPreviewCanvas { width: 100%; height: auto; }
-  .photo-loading { position: absolute; color: #aebdce; font-size: 12px; }
-  .photo-status { color: #aebdce; font-size: 11px; line-height: 1.55; min-height: 34px; }
-  .photo-status.error { color: #ff929f; }
-  .photo-status.success { color: #83e8c2; }
-  .photo-target-label { color: #77869a; font-size: 10px; }
-  .photo-targets { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
-  .photo-targets::-webkit-scrollbar { display: none; }
-  .photo-target-chip {
-    min-width: 62px; min-height: 34px; padding: 5px 9px; border-radius: 18px;
-    border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05);
-    color: #b8c2d3; font-size: 11px; white-space: nowrap; cursor: pointer;
-  }
-  .photo-target-chip.active { border-color: #45d6a2; color: #fff; background: rgba(69,214,162,.14); }
-  .photo-target-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
-
-  /* Polished mobile layout */
-  body {
-    color: var(--text);
-    background:
-      radial-gradient(circle at 50% 20%, rgba(37, 76, 96, .22), transparent 34%),
-      linear-gradient(180deg, #0c1220 0%, #111827 100%);
-  }
-  .toolbar {
-    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
-    background: rgba(13, 24, 42, .92);
-    border-bottom-color: rgba(255,255,255,.08);
-    backdrop-filter: blur(16px);
-  }
-  .brand { width: 100%; display: flex; align-items: baseline; justify-content: center; gap: 8px; }
-  .brand strong { color: #fff; font-size: 15px; letter-spacing: .08em; }
-  .brand span { color: #718096; font-size: 10px; }
-  .toolbar > .label { display: none; }
-  .toolbar .section {
-    width: min(100%, 570px); display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px;
-  }
-  .btn {
-    min-height: 38px; border-color: rgba(255,255,255,.14);
-    background: rgba(255,255,255,.055); color: #b8c2d3;
-  }
-  .btn.active { border-color: #45d6a2; background: rgba(69,214,162,.14); color: #fff; box-shadow: inset 0 0 0 1px rgba(69,214,162,.12); }
-  .canvas-wrap { min-height: 180px; }
-  .route-info {
-    margin: 0 auto; width: min(calc(100% - 24px), 620px); min-height: 32px;
-    display: grid; place-items: center; padding: 7px 12px; border-radius: 10px;
-    background: rgba(255,255,255,.045); color: #a9b5c8; line-height: 1.35;
-  }
-  .route-selector { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 6px 12px; scrollbar-width: none; }
-  .route-selector::-webkit-scrollbar { display: none; }
-  .route-chip { min-height: 34px; padding: 5px 11px; background: rgba(255,255,255,.06); }
-  .route-chip.selected { border-color: #45d6a2; box-shadow: 0 0 0 2px rgba(69,214,162,.12); }
-  .bottom-bar {
-    display: grid; grid-template-columns: repeat(5, minmax(42px, 1fr)); gap: 7px;
-    padding: 10px 12px 8px; background: rgba(13,24,42,.96); border-top-color: rgba(255,255,255,.08);
-  }
-  .bottom-bar > .label { grid-column: 1 / -1; text-align: left; color: #718096; font-size: 10px; }
-  .bottom-bar .cushion-btn { padding: 5px 4px; min-height: 34px; }
-  .bottom-bar #btnCalc { grid-column: span 3; }
-  .bottom-bar #btnSim { grid-column: span 2; }
-  .bottom-bar #btnUndo, .bottom-bar #btnClear { grid-column: span 2; }
-  .bottom-bar #btnSound { justify-self: center; }
-  .btn.primary { background: linear-gradient(135deg, #ef476f, #d9365b); border: 0; box-shadow: 0 5px 18px rgba(233,69,96,.2); }
-  .btn.simulate { background: linear-gradient(135deg, #18a875, #0d8b62); border: 0; box-shadow: 0 5px 18px rgba(24,168,117,.18); }
-  .btn:disabled { opacity: .38 !important; cursor: default; box-shadow: none; }
-  .cue-controls {
-    padding: 7px 12px max(9px, env(safe-area-inset-bottom)); gap: 12px;
-    background: rgba(8,17,31,.98); border-top-color: rgba(255,255,255,.06);
-  }
-  .cue-controls .ctrl-group:first-child { flex: 1 1 150px; }
-  .cue-controls input[type="range"] { flex: 1; width: auto; accent-color: #ef476f; }
-  .btn-sm { min-height: 30px; }
-  .btn-sm.active { border-color: #f2c14e; color: #f2c14e; background: rgba(242,193,78,.12); }
-  .support-footer {
-    flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 14px;
-    padding: 12px max(16px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-bottom));
-    background: linear-gradient(120deg, #101f32, #14283b); border-top: 1px solid rgba(255,255,255,.08);
-  }
-  .support-copy { max-width: 250px; }
-  .support-title { margin-bottom: 5px; color: #f2c14e; font-size: 13px; font-weight: 700; }
-  .support-text { color: #aebdce; font-size: 11px; line-height: 1.55; }
-  .support-qr {
-    width: 160px; height: 171px; position: relative; overflow: hidden; flex: 0 0 auto;
-    border-radius: 14px; border: 1px solid rgba(255,255,255,.18); box-shadow: 0 8px 20px rgba(0,0,0,.26);
-    background: #fff;
-  }
+  .bottom-bar { margin-top: 8px; }
+  .cushion-controls, .edit-controls, .shot-actions, .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .cushion-controls > .label, .ctrl-label, .speed-val { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .cushion-controls .btn, .edit-controls .btn:not(.sound-toggle), .shot-actions .btn, .ctrl-group button { flex: 1 1 0; }
+  .cushion-controls .btn, .edit-controls .btn, .btn-sm { min-height: 36px; padding: 4px; }
+  .shot-actions .btn { min-height: 44px; font-size: 15px; }
+  .edit-controls .sound-toggle { min-width: 44px; }
+  .sound-toggle.muted { color: var(--muted); }
+  .cue-controls { grid-template-columns: repeat(2, minmax(0, 282px)); }
+  .ctrl-group:first-child { grid-column: 1 / -1; }
+  .ctrl-group { gap: 4px; }
+  input[type=range] { flex: 1; width: 100%; min-width: 30px; height: 32px; accent-color: var(--accent); }
+  .speed-val { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
+  .btn-sm.active, .btn-sel.active { color: var(--gold); border-color: #cfad60; background: #38382d; }
+  .support-footer { background: #0c1f27; border-top: 1px solid var(--edge); color: var(--muted); }
+  .support-footer summary { text-align: center; color: #ddbd79; padding: 8px var(--gutter) max(8px, env(safe-area-inset-bottom)); font-size: 12px; }
+  .support-panel { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 6px 16px 15px; }
+  .support-copy { max-width: 245px; }
+  .support-title { color: var(--gold); font-weight: 600; margin-bottom: 6px; }
+  .support-text { font-size: 12px; line-height: 1.6; }
+  .support-qr { width: 160px; height: 171px; position: relative; overflow: hidden; flex: none; border-radius: 12px; background: #fff; }
   .support-qr img { position: absolute; width: 259px; max-width: none; left: -49px; top: -66px; }
-  @media (min-width: 700px) {
-    .toolbar { flex-wrap: nowrap; justify-content: space-between; }
-    .brand { width: auto; justify-content: flex-start; }
-    .toolbar .section { width: 570px; }
-    .bottom-bar { display: flex; }
-    .bottom-bar > .label { display: inline; }
+  .modal-overlay {
+    position: fixed; inset: 0; padding: max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));
+    display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; z-index: 100; background: #030b11d9; overscroll-behavior: contain;
+  }
+  .modal-content {
+    width: min(100%, 390px); max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surface); border: 1px solid #3a5660; border-radius: 16px;
+    padding: 12px clamp(12px,3vw,19px); box-shadow: 0 10px 45px #03090d80;
+  }
+  .modal-header, .modal-footer { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .modal-header { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+  .modal-close { width: 40px; font-size: 22px; padding: 0; background: transparent; border: none; }
+  .modal-body, .aim-section { display: flex; flex-direction: column; gap: 10px; }
+  .aim-section { align-items: center; gap: 5px; }
+  .modal-footer { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--edge); justify-content: flex-end; }
+  .modal-footer .btn { min-height: 44px; }
+  .modal-controls { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+  .modal-controls input[type=range] { max-width: 220px; }
+  .aim-label, .hint, .cue-face-hints { font-size: 12px; color: var(--muted); }
+  .cue-face-wrap { width: 150px; }
+  #cueFaceCanvas { cursor: crosshair; border-radius: 50%; }
+  .cue-face-hints { display: flex; gap: 20px; justify-content: center; }
+  .photo-modal-content { width: min(100%, 720px); }
+  .photo-guide, .photo-status, .photo-target-label, .photo-warning, .precision-help { font-size: 13px; line-height: 1.55; }
+  .photo-guide, .precision-help { color: #afcace; }
+  .photo-warning { color: var(--gold); }
+  .photo-preview-wrap { position: relative; display: grid; place-items: center; min-height: 115px; border-radius: 8px; overflow: hidden; background: #06151b; }
+  #photoPreviewCanvas { width: auto; height: auto; max-width: 100%; max-height: 55vh; max-height: 55dvh; }
+  .photo-loading { position: absolute; padding: 5px; background: #0f202bd9; border-radius: 6px; font-size: 13px; }
+  .photo-tools, .photo-nudge { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .photo-tool { padding: 5px 9px; font-size: 12px; flex: 1 0 auto; }
+  .photo-nudge { justify-content: center; }
+  .photo-nudge .btn { width: 40px; padding: 4px; }
+  .photo-nudge-label { color: var(--muted); font-size: 12px; }
+  .precision-fields { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .precision-fields label:first-child { grid-column: 1 / -1; }
+  .precision-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+  .precision-fields select, .precision-fields input {
+    width: 100%; min-width: 0; min-height: 43px; font-size: 16px; padding: 6px 8px;
+    border: 1px solid #45636b; border-radius: 8px; background: #091a22; color: var(--text);
+  }
+  #precisionError:empty { display: none; }
+  #precisionRemove { margin-right: auto; color: #ffadb0; }
+  @media (min-width: 830px) {
+    .toolbar { flex-wrap: nowrap; justify-content: center; gap: 24px; }
+    .brand { width: min(40%,440px); }
+    .toolbar .section { width: min(56%,550px); }
+    .bottom-bar { grid-template-columns: minmax(250px,336px) minmax(218px,334px) minmax(260px,336px); gap: 16px; }
+    .cue-controls { grid-template-columns: minmax(180px,330px) repeat(2,minmax(175px,249px)); gap: 24px; }
+    .ctrl-group:first-child { grid-column: auto; }
+    .canvas-wrap { min-height: 295px; }
+    .btn-sm, .cushion-controls .btn, .edit-controls .btn { min-height: 40px; }
+  }
+  @media (max-width: 359px) {
+    .brand { gap: 5px; } .brand strong { font-size: 15px; }
+    .brand-actions button { padding: 4px 7px; }
+    .toolbar .section { gap: 4px; }
+    .section .btn { font-size: 12px; gap: 3px; }
+    .ball-icon { width: 10px; height: 10px; }
+    .modal-footer { gap: 5px; }
+    .modal-footer .btn { padding: 6px 8px; }
   }
   @media (max-height: 700px) {
-    .brand span { display: none; }
-    .toolbar { padding-top: 6px; padding-bottom: 6px; }
-    .bottom-bar { padding-top: 6px; padding-bottom: 5px; }
-    .route-info { min-height: 26px; padding: 4px 10px; }
-    .support-footer { padding-top: 7px; padding-bottom: 7px; gap: 10px; }
-    .support-copy { max-width: 230px; }
-    .support-qr { width: 112px; height: 120px; border-radius: 10px; }
-    .support-qr img { width: 181px; left: -34px; top: -46px; }
-    .support-title { margin-bottom: 2px; }
+    .toolbar, .bottom-bar, .cue-controls { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
+    .route-info { padding: 5px 7px; min-height: 28px; }
+    .support-footer summary { padding-top: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  }
+  @media (orientation: landscape) and (max-height: 520px) and (min-width: 560px) {
+    .canvas-wrap { min-height: clamp(176px, 56dvh, 290px); }
+    .toolbar { flex-wrap: nowrap; gap: 10px; }
+    .brand { width: auto; } .brand-logo, .brand strong { display: none; }
+    .toolbar .section { width: min(70%, 490px); }
+    .bottom-bar { grid-template-columns: minmax(180px,1fr) minmax(175px,.84fr) minmax(162px,.94fr); }
+    .bottom-bar .btn { font-size: 12px; padding-inline: 2px; }
+    .bottom-bar .label { display: none; }
+    .cushion-controls, .edit-controls, .shot-actions { gap: 3px; }
+    .edit-controls .sound-toggle { min-width: 34px; }
+    .cue-controls { grid-template-columns: repeat(3, minmax(0, 230px)); }
+    .ctrl-group:first-child { grid-column: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button, .btn { transition: none; } button:not(:disabled):active { transform: none; }
   }
 </style>
 </head>
 <body>
 
-<div class="toolbar">
-  <div class="brand"><strong>解球实验室</strong><span>路线规划 · 物理验证</span></div>
-  <span class="label">放置:</span>
-  <div class="section">
-    <button class="btn ball-cue active" data-type="cue">⚪ 母球</button>
-    <button class="btn ball-target" data-type="target">🔵 目标</button>
-    <button class="btn ball-obstacle" data-type="obstacle">🔴 障碍</button>
-    <button class="btn ball-pocket" data-type="pocket">⭕ 袋口</button>
-    <button class="btn photo-btn" id="btnPhoto" type="button">📷 拍照</button>
+<main id="workbench">
+<header class="toolbar">
+  <div class="brand">
+    <span class="brand-logo" aria-hidden="true">8</span><strong>解球实验室</strong>
+    <div class="brand-actions">
+      <button id="btnDemo" title="载入可撤销的两星示例">示例球局</button>
+      <button id="btnPrecision" aria-haspopup="dialog">精确摆球</button>
+    </div>
   </div>
-</div>
-
+  <div class="section" role="group" aria-label="放置球或选择袋口">
+    <button class="btn ball-cue active" data-type="cue"><span class="ball-icon"></span>母球</button>
+    <button class="btn ball-target" data-type="target"><span class="ball-icon"></span>目标</button>
+    <button class="btn ball-obstacle" data-type="obstacle"><span class="ball-icon"></span>障碍</button>
+    <button class="btn ball-pocket" data-type="pocket"><span class="ball-icon"></span>袋口</button>
+    <button class="btn photo-btn" id="btnPhoto" type="button" aria-haspopup="dialog">
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6.5h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>拍照</button>
+  </div>
+</header>
 <div class="canvas-wrap">
-  <canvas id="canvas"></canvas>
+  <canvas id="canvas" aria-label="中式八球台。点击放球，拖动调整，长按删除；也可用精确摆球输入坐标。" aria-describedby="routeInfo"></canvas>
 </div>
-
-<div class="route-info" id="routeInfo">点击桌面放置球，选择颗星数后计算路线</div>
-
-<div class="route-selector hidden" id="routeSelector"></div>
-
+<div class="route-info" id="routeInfo" role="status" aria-live="polite" aria-atomic="true"></div>
+<details class="route-details" id="routeDetails" hidden>
+  <summary id="routeSummary">路线说明</summary>
+  <div class="route-advice" id="routeAdvice"></div>
+</details>
+<div class="route-selector hidden" id="routeSelector" role="group" aria-label="选择几何参考路线"></div>
 <div class="bottom-bar">
-  <span class="label">颗星:</span>
-  <button class="btn cushion-btn" data-n="1">1星</button>
-  <button class="btn cushion-btn active" data-n="2">2星</button>
-  <button class="btn cushion-btn" data-n="3">3星</button>
-  <button class="btn cushion-btn" data-n="4">4星</button>
-  <button class="btn cushion-btn" data-n="5">5星</button>
-  <button class="btn primary" id="btnCalc">计算路线</button>
-  <button class="btn simulate" id="btnSim">模拟验证</button>
-  <button class="btn danger" id="btnUndo" disabled style="opacity:0.4">↩ 撤销</button>
-  <button class="btn danger" id="btnClear">清空</button>
-  <button class="btn sound-toggle" id="btnSound" title="音效">🔊</button>
+  <div class="cushion-controls" role="group" aria-label="碰库次数">
+    <span class="label">碰库</span>
+    <button class="btn cushion-btn" data-n="1">1星</button>
+    <button class="btn cushion-btn active" data-n="2">2星</button>
+    <button class="btn cushion-btn" data-n="3">3星</button>
+    <button class="btn cushion-btn" data-n="4">4星</button>
+    <button class="btn cushion-btn" data-n="5">5星</button>
+  </div>
+  <div class="shot-actions">
+    <button class="btn primary" id="btnCalc">计算路线</button>
+    <button class="btn simulate" id="btnSim" aria-haspopup="dialog">模拟验证</button>
+  </div>
+  <div class="edit-controls">
+    <button class="btn" id="btnUndo" disabled aria-keyshortcuts="Control+z Meta+z">↶ 撤销</button>
+    <button class="btn" id="btnRedo" disabled aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y">↷ 重做</button>
+    <button class="btn danger" id="btnClear">清空</button>
+    <button class="btn sound-toggle" id="btnSound" title="音效" aria-label="击球音效" aria-pressed="true">🔊</button>
+  </div>
 </div>
 <div class="cue-controls">
   <div class="ctrl-group">
-    <span class="ctrl-label">速度</span>
-    <input type="range" id="speedSlider" min="1" max="10" value="3" step="0.5">
-    <span class="speed-val" id="speedVal">3</span>
+    <label class="ctrl-label" for="speedSlider">速度</label>
+    <input type="range" id="speedSlider" aria-label="出杆速度，米每秒" min="1" max="10" value="3" step="0.5">
+    <span class="speed-val" id="speedVal">3 m/s</span>
   </div>
-  <div class="ctrl-group">
+  <div class="ctrl-group" role="group" aria-label="杆法">
     <span class="ctrl-label">杆法</span>
     <button class="btn-sm" data-height="low">低</button>
     <button class="btn-sm active" data-height="mid">中</button>
     <button class="btn-sm" data-height="high">高</button>
   </div>
-  <div class="ctrl-group">
-    <span class="ctrl-label">赛</span>
+  <div class="ctrl-group" role="group" aria-label="侧旋">
+    <span class="ctrl-label">侧旋</span>
     <button class="btn-sm active" data-spin="none">无</button>
     <button class="btn-sm" data-spin="left">左</button>
     <button class="btn-sm" data-spin="right">右</button>
   </div>
 </div>
 
-<footer class="support-footer" aria-label="支持作者">
-  <div class="support-copy">
-    <div class="support-title">☕ 请作者喝杯饮料</div>
-    <div class="support-text">觉得这杆值回票价？欢迎请作者喝杯饮料。每一份支持，都会继续变成更准的路线和更好的体验。谢谢！</div>
+<details class="support-footer" aria-label="支持作者">
+  <summary>支持作者</summary>
+  <div class="support-panel">
+    <div class="support-copy">
+      <div class="support-title">请作者喝杯饮料</div>
+      <div class="support-text">觉得这杆值回票价？欢迎请作者喝杯饮料。每一份支持，都会继续变成更准的路线和更好的体验。谢谢！</div>
+    </div>
+    <div class="support-qr">
+      <img src="assets/wechat-pay.png" loading="lazy" alt="微信支付收款码">
+    </div>
   </div>
-  <div class="support-qr">
-    <img src="assets/wechat-pay.png" alt="微信支付收款码">
-  </div>
-</footer>
+</details>
+
+</main>
+<div id="precisionModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="precisionTitle">
+  <form class="modal-content" id="precisionForm" novalidate>
+    <div class="modal-header">
+      <span id="precisionTitle">精确摆球</span>
+      <button class="modal-close" id="precisionClose" type="button" aria-label="关闭精确摆球">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="precision-help">以台面左上角为原点，向右为 X，向下为 Y。球心位置单位为毫米，球桌尺寸 2540 × 1270。</div>
+      <div class="precision-fields">
+        <label>球位<select id="precisionBall"></select></label>
+        <label>X 坐标 (mm)<input type="number" id="precisionX" step="any" inputmode="decimal" required></label>
+        <label>Y 坐标 (mm)<input type="number" id="precisionY" step="any" inputmode="decimal" required></label>
+        <label style="grid-column:1/-1">目标袋口<select id="precisionPocket">
+          <option value="">暂不指定</option><option value="0">左上角袋</option><option value="2">上中袋</option><option value="1">右上角袋</option>
+          <option value="3">左下角袋</option><option value="5">下中袋</option><option value="4">右下角袋</option>
+        </select></label>
+      </div>
+      <div id="precisionError" class="error" role="alert"></div>
+    </div>
+    <div class="modal-footer">
+      <button id="precisionRemove" type="button">删除此球</button>
+      <button id="precisionCancel" type="button">取消</button>
+      <button class="btn primary" type="submit" id="precisionApply">应用</button>
+    </div>
+  </form>
+</div>
 
 <!-- Aiming Modal -->
-<div id="aimModal" class="modal-overlay hidden">
+<div id="aimModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="aimTitle">
   <div class="modal-content">
     <div class="modal-header">
-      <span>⚡ 击球瞄准设置</span>
-      <button class="modal-close" id="modalClose">&times;</button>
+      <span id="aimTitle">击球瞄准设置</span>
+      <button class="modal-close" id="modalClose" aria-label="关闭瞄准设置">&times;</button>
     </div>
     <div class="modal-body">
       <div class="aim-section">
-        <div class="aim-label">击球点 <span class="hint">(拖拽红点)</span></div>
+        <div class="aim-label">击球点 <span class="hint">（拖动红点或用方向键微调）</span></div>
         <div class="cue-face-wrap">
-          <canvas id="cueFaceCanvas" width="150" height="150"></canvas>
+          <canvas id="cueFaceCanvas" tabindex="0" aria-label="球杆击球点，方向键微调，Home 回到中心" width="150" height="150"></canvas>
         </div>
         <div class="cue-face-hints">
-          <span>高杆</span><span>中杆</span><span>低杆</span>
+          <span id="cuePointReadout" role="status">正中</span>
         </div>
       </div>
       <div class="aim-section">
         <div class="aim-label">出杆速度</div>
         <div class="modal-controls">
-          <input type="range" id="modalSpeedSlider" min="1" max="10" value="3" step="0.5">
+          <input type="range" id="modalSpeedSlider" aria-label="模拟出杆速度，米每秒" min="1" max="10" value="3" step="0.5">
           <span class="speed-val" id="modalSpeedVal">3 m/s</span>
         </div>
       </div>
@@ -520,27 +363,44 @@
 </div>
 
 <!-- Photo recognition modal -->
-<input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
-<div id="photoModal" class="modal-overlay hidden">
+<input id="photoInput" type="file" accept="image/*" hidden>
+<div id="photoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="photoTitle">
   <div class="modal-content photo-modal-content">
     <div class="modal-header">
-      <span>📷 照片识别球位</span>
+      <span id="photoTitle">照片识别球位</span>
       <button class="modal-close" id="photoClose" aria-label="关闭">&times;</button>
     </div>
     <div class="modal-body">
-      <div class="photo-guide">尽量从球桌正上方拍摄，让整块台呢和四个角完整入镜，并避开强反光。照片只在当前浏览器内处理，不会上传。</div>
+      <div class="photo-guide">尽量从球桌正上方拍摄，让整块台呢和四个角完整入镜，并避开强反光。照片只在当前浏览器内处理，不会上传。识别提示不是统计准确率。</div>
+      <div id="photoWarnings" class="photo-warning" role="status" hidden></div>
+      <div class="photo-tools" role="group" aria-label="照片校正工具">
+        <button class="btn photo-tool" id="photoModeCorners" type="button">四角</button>
+        <button class="btn photo-tool active" id="photoModeMove" type="button">移动球心</button>
+        <button class="btn photo-tool" id="photoModeAdd" type="button">补球</button>
+        <button class="btn photo-tool" id="photoModeDelete" type="button">删误检</button>
+        <button class="btn photo-tool" id="photoModeCue" type="button">指定母球</button>
+        <button class="btn photo-tool" id="photoRedetect" type="button">按四角重识别</button>
+      </div>
       <div class="photo-preview-wrap">
-        <canvas id="photoPreviewCanvas" width="760" height="380"></canvas>
+        <canvas id="photoPreviewCanvas" aria-label="原图校正：拖动四角或球心，标记母球与障碍" width="760" height="380"></canvas>
         <div class="photo-loading" id="photoLoading">正在识别台面和球位…</div>
       </div>
-      <div class="photo-status" id="photoStatus"></div>
+      <div class="photo-nudge" role="group" aria-label="精细调整球心">
+        <button type="button" id="photoUndo" disabled>撤销校正</button>
+        <span class="photo-nudge-label">精调 2px</span>
+        <button class="btn" type="button" aria-label="向上移动 2 像素" data-photo-nudge="0,-2">↑</button>
+        <button class="btn" type="button" aria-label="向左移动 2 像素" data-photo-nudge="-2,0">←</button>
+        <button class="btn" type="button" aria-label="向右移动 2 像素" data-photo-nudge="2,0">→</button>
+        <button class="btn" type="button" aria-label="向下移动 2 像素" data-photo-nudge="0,2">↓</button>
+      </div>
+      <div class="photo-status" id="photoStatus" role="status" aria-live="polite"></div>
       <div id="photoTargetSection" hidden>
-        <div class="photo-target-label">目标球（不确定花色时可手动指定）</div>
+        <div class="photo-target-label">选择所有合法目标（其余球会作为障碍；工具不会猜全色或花色）</div>
         <div class="photo-targets" id="photoTargets"></div>
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn danger" id="photoRetake">重新拍摄</button>
+      <button class="btn danger" id="photoRetake">重新选图</button>
       <button class="btn primary" id="photoApply" disabled>应用并计算</button>
     </div>
   </div>
@@ -549,16 +409,19 @@
 <script type="module">
 import {
   TABLE_W, TABLE_H, BALL_R, POCKET_R, SIDE_POCKET_R,
-  CUSHIONS, GHOST_CUSHIONS, POCKET_POSITIONS,
-  lineIntersection, pointOnCushionSegment, isPointInPocketOpening, distToSegmentSq,
+  POCKET_POSITIONS,
   calculateKickRoutes as solveKickRoutes,
 } from './mirror-method.mjs';
+import { calcSquirtAngle, calcInitialSideOmega } from './side-spin-physics.mjs';
+import { stepSimulation } from './simulation-step.mjs';
+import { analyzeTablePhoto, findBestPhotoRoute, rectifyTableImage, detectBallsOnTable } from './photo-detection.mjs';
 import {
-  calcSquirtAngle, calcInitialSideOmega, calcCushionRestitution,
-  decaySideOmega, reflectVelocityWithSideSpin,
-} from './side-spin-physics.mjs';
-import { applyClothFriction } from './cloth-physics.mjs';
-import { analyzeTablePhoto, findBestPhotoRoute } from './photo-detection.mjs';
+  createPhotoSession, createManualPhotoSession, photoLayoutIssue, tableToImagePoint, movePhotoCorner, movePhotoMarker,
+  addPhotoMarker, removePhotoMarker, setCueMarker, toggleLegalTarget, buildPhotoScene,
+} from './photo-session.mjs';
+import { rankRouteAdvice } from './route-advisor.mjs';
+import { traceAdjustedRoute } from './adjusted-route.mjs';
+import { saveScene, loadScene } from './scene-state.mjs';
 
 // ==================== STATE ====================
 let balls = [];           // { x, y, type: 'cue'|'target'|'obstacle' }
@@ -568,7 +431,7 @@ let cushionCount = 2;
 let calculatedRoutes = [];
 let draggingBall = null;
 let dragOffset = { x: 0, y: 0 };
-let dragStartPos = null; // ball position at drag start (for undo)
+
 let physicsTrails = [];
 let simRunning = false;
 let simFrameId = null;
@@ -582,8 +445,13 @@ let cueSpin = 'none';  // 'left' | 'none' | 'right'
 
 // Photo recognition state
 let photoAnalysis = null;
-let photoTargetIndex = null; // null means automatically choose the best geometric target
 let photoSolution = null;
+let photoSourceImage = null;
+let photoSession = null;
+let photoEditMode = 'move';
+let photoDrag = null;
+let photoSelectedMarkerId = null;
+let scenePersistenceReady = false;
 
 // Aiming modal state
 let cueFaceHitX = 0.5, cueFaceHitY = 0.5;
@@ -592,49 +460,66 @@ let adjustedFirstCushion = null;
 let isDraggingCueFace = false;
 let isDraggingCushionPoint = false;
 let customRoute = null; // user-dragged custom route
-let cushionDragStartPos = null; // track drag start to distinguish tap vs drag
-
-// Undo history
+// History stores table geometry, not a stale simulation result. A long drag is
+// one edit; cancelling it before pointerup must not touch persisted state.
 const MAX_UNDO = 50;
-let undoStack = [];
-
-function pushUndo(snapshotOverride = null) {
-  const snapshot = snapshotOverride || {
-    balls: balls.map(b => ({ x: b.x, y: b.y, type: b.type })),
-    pocketTarget: pocketTarget ? { x: pocketTarget.x, y: pocketTarget.y } : null,
-    calculatedRoutes: [], // reset routes on undo
+const undoStack = [], redoStack = [];
+function tableSnapshot() {
+  return {
+    balls: balls.map(ball => ({ ...ball })), pocketTarget: pocketTarget && { ...pocketTarget },
+    cushionCount, selectedType, hasCalculated, selectedRouteIndex,
+    adjustedFirstCushion: adjustedFirstCushion && { ...adjustedFirstCushion },
   };
+}
+function pushUndo(snapshot = tableSnapshot()) {
   undoStack.push(snapshot);
   if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack.length = 0;
   updateUndoButton();
 }
-
-function undo() {
-  if (undoStack.length === 0) return;
-  const snapshot = undoStack.pop();
-  balls = snapshot.balls;
-  pocketTarget = snapshot.pocketTarget;
-  calculatedRoutes = snapshot.calculatedRoutes;
-  selectedRouteIndex = 0;
-  customRoute = null;
-  hasCalculated = false;
-  simResult = null;
-  stopSimulation();
-  physicsTrails = [];
-  document.getElementById('btnSim').textContent = '模拟验证';
-  updateUndoButton();
-  updateInfo();
-}
-
-function updateUndoButton() {
-  const btn = document.getElementById('btnUndo');
-  if (btn) {
-    btn.disabled = undoStack.length === 0;
-    btn.style.opacity = undoStack.length === 0 ? '0.4' : '1';
+function restoreTable(snapshot) {
+  invalidateLayout();
+  balls = snapshot.balls.map(ball => ({ ...ball }));
+  pocketTarget = snapshot.pocketTarget && { ...snapshot.pocketTarget };
+  cushionCount = snapshot.cushionCount;
+  if (snapshot.hasCalculated) {
+    calculatedRoutes = calculateKickRoutes();
+    hasCalculated = true;
+    selectedRouteIndex = Math.max(0, Math.min(snapshot.selectedRouteIndex, calculatedRoutes.length - 1));
+    if (snapshot.adjustedFirstCushion && calculatedRoutes.length) {
+      adjustedFirstCushion = snapshot.adjustedFirstCushion;
+      customRoute = recalcPathFromFirstCushion(calculatedRoutes[selectedRouteIndex], adjustedFirstCushion);
+    }
   }
+  selectPlacementType(snapshot.selectedType);
+}
+function travelHistory(from, to) {
+  if (!from.length || tableGesture) return;
+  to.push(tableSnapshot());
+  restoreTable(from.pop());
+  updateUndoButton();
+}
+function undo() { travelHistory(undoStack, redoStack); }
+function redo() { travelHistory(redoStack, undoStack); }
+function updateUndoButton() {
+  document.getElementById('btnUndo').disabled = !undoStack.length;
+  document.getElementById('btnRedo').disabled = !redoStack.length;
+  document.getElementById('btnClear').disabled = !balls.length && !pocketTarget;
+}
+function press(button, active) {
+  button.classList.toggle('active', active);
+  button.setAttribute('aria-pressed', String(active));
+}
+function nextPlacement() {
+  if (!balls.some(b => b.type === 'cue')) return 'cue';
+  if (!balls.some(b => b.type === 'target')) return 'target';
+  return pocketTarget ? 'obstacle' : 'pocket';
 }
 
 // ==================== CANVAS SETUP ====================
+const ROUTE_COLORS = ['#FFD86A', '#FF8A91', '#64DFED', '#FFAD70', '#C8ACFF'];
+const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+let needsPaint = true;
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
@@ -656,9 +541,9 @@ function resize() {
   canvas.style.height = h + 'px';
 
   // Fit table in landscape (long side horizontal) with padding
-  const pad = 24;
-  const availW = w - pad * 2;
-  const availH = h - pad * 2;
+  const pad = Math.min(28, Math.max(17, w * 0.027));
+  const availW = Math.max(1, w - pad * 2);
+  const availH = Math.max(1, h - pad * 2);
   const tableAspect = TABLE_W / TABLE_H; // 2:1
 
   if (availW / availH > tableAspect) {
@@ -677,6 +562,7 @@ function resize() {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(dpr, dpr);
+  needsPaint = true;
 }
 
 function toCanvas(tx, ty) {
@@ -699,6 +585,7 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(resize, 80);
 });
 resize();
+if ('ResizeObserver' in window) new window.ResizeObserver(resize).observe(canvas.parentElement);
 
 // ==================== DRAWING ====================
 function drawTable() {
@@ -707,12 +594,15 @@ function drawTable() {
   const s = tableScale;
 
   // Outer rail (wood color)
-  const railW = 28 * s;
-  ctx.fillStyle = '#5D3A1A';
+  const railW = Math.max(11, 34 * s);
+  ctx.save();
+  ctx.shadowColor = '#0009'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
+  ctx.fillStyle = '#674630';
   ctx.fillRect(ox - railW, oy - railW, tw + railW * 2, th + railW * 2);
 
+  ctx.restore();
   // Rail top highlight
-  ctx.fillStyle = '#7A4E2D';
+  ctx.fillStyle = '#906a44';
   ctx.fillRect(ox - railW, oy - railW, tw + railW * 2, railW * 0.6);
   ctx.fillRect(ox - railW, oy + th + railW * 0.4, tw + railW * 2, railW * 0.6);
   ctx.fillRect(ox - railW, oy - railW, railW * 0.6, th + railW * 2);
@@ -720,9 +610,9 @@ function drawTable() {
 
   // Playing surface
   const grd = ctx.createLinearGradient(ox, oy, ox, oy + th);
-  grd.addColorStop(0, '#1B7A3D');
-  grd.addColorStop(0.5, '#1E8C47');
-  grd.addColorStop(1, '#176B34');
+  grd.addColorStop(0, '#0c674f');
+  grd.addColorStop(0.5, '#108363');
+  grd.addColorStop(1, '#0e644f');
   ctx.fillStyle = grd;
   ctx.fillRect(ox, oy, tw, th);
 
@@ -733,7 +623,7 @@ function drawTable() {
 
   // Diamond markers on rails
   ctx.fillStyle = '#f0c040';
-  const dmSize = 3 * s;
+  const dmSize = Math.max(1.3, 3 * s);
   // Top rail diamonds (3 per half, 6 total + start/end)
   for (let i = 0; i <= 8; i++) {
     const dx = ox + tw * (i / 8);
@@ -770,8 +660,8 @@ function drawTable() {
   ctx.beginPath();
   ctx.arc(cx, cy, 4 * s, 0, Math.PI * 2);
   ctx.fill();
-  // Foot spot (2/3 from head)
-  const fsX = ox + tw * (2/3);
+  // Foot spot on the quarter line
+  const fsX = ox + tw * .75;
   const fsY = cy;
   ctx.beginPath();
   ctx.arc(fsX, fsY, 3 * s, 0, Math.PI * 2);
@@ -782,7 +672,7 @@ function drawTable() {
   // Pockets
   POCKET_POSITIONS.forEach((p, i) => {
     const pc = toCanvas(p.x, p.y);
-    const pr = p.r * s;
+    const pr = Math.max(5, p.r * s);
 
     // Pocket hole
     ctx.fillStyle = '#111';
@@ -802,27 +692,31 @@ function drawTable() {
     ctx.fill();
   });
 
-  // Cushion numbering (diamond system labels)
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
-  ctx.font = `${Math.max(9, 11 * s)}px sans-serif`;
-  ctx.textAlign = 'center';
-  const numPad = 18 * s;
-  for (let i = 0; i <= 8; i++) {
-    const dx = ox + tw * (i / 8);
-    ctx.fillText(i, dx, oy - numPad);
-    ctx.fillText(i, dx, oy + th + numPad + 10 * s);
+  // Number the rails only when there is room, outside the playing surface.
+  if (tw > 550) {
+    ctx.fillStyle = '#a3b8bc';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 1; i < 8; i++) {
+      if (i === 4) continue;
+      const dx = ox + tw * i / 8;
+      ctx.fillText(i, dx, oy - railW - 7);
+      ctx.fillText(i, dx, oy + th + railW + 7);
+    }
   }
+
 
   // Highlight pockets when in pocket selection mode
   if (selectedType === 'pocket') {
-    const pulse = Math.sin(Date.now() / 400) * 0.3 + 0.7;
+    const pulse = prefersReducedMotion?.matches ? 1 : Math.sin(Date.now() / 400) * 0.3 + 0.7;
     POCKET_POSITIONS.forEach((p) => {
       const pc = toCanvas(p.x, p.y);
       ctx.strokeStyle = `rgba(240, 192, 64, ${pulse})`;
       ctx.lineWidth = 2.5;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.arc(pc.x, pc.y, p.r * s * 1.5, 0, Math.PI * 2);
+      ctx.arc(pc.x, pc.y, Math.max(10, p.r * s * 1.5), 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     });
@@ -872,7 +766,7 @@ function drawBalls() {
         ctx.fill();
       }
 
-      if (pb.type === 'target') {
+      if (pb.type === 'target' && r >= 7) {
         ctx.fillStyle = '#fff';
         ctx.font = `bold ${Math.max(10, r*0.8)}px sans-serif`;
         ctx.textAlign = 'center';
@@ -926,7 +820,7 @@ function drawBalls() {
       }
 
       // Number label for target
-      if (ball.type === 'target') {
+      if (ball.type === 'target' && r >= 7) {
         ctx.fillStyle = '#fff';
         ctx.font = `bold ${Math.max(10, r*0.8)}px sans-serif`;
         ctx.textAlign = 'center';
@@ -939,12 +833,12 @@ function drawBalls() {
   // Pocket target indicator
   if (pocketTarget) {
     const pp = toCanvas(pocketTarget.x, pocketTarget.y);
-    const pulse = Math.sin(Date.now() / 600) * 0.3 + 0.7;
+    const pulse = prefersReducedMotion?.matches ? 1 : Math.sin(Date.now() / 600) * 0.3 + 0.7;
     ctx.strokeStyle = `rgba(240, 192, 64, ${pulse})`;
     ctx.lineWidth = 3;
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
-    ctx.arc(pp.x, pp.y, BALL_R * s * 1.5, 0, Math.PI * 2);
+    ctx.arc(pp.x, pp.y, Math.max(9, BALL_R * s * 1.5), 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -958,7 +852,7 @@ function drawBalls() {
 function drawRoutes() {
   if (!calculatedRoutes.length) return;
 
-  const colors = ['#FFD700', '#FF6B6B', '#4ECDC4', '#FF8C42', '#A78BFA'];
+  const colors = ROUTE_COLORS;
   const s = tableScale;
 
   // --- Draw original route as faded reference (if custom route exists) ---
@@ -1015,7 +909,7 @@ function drawRoutes() {
     // Draw path segments
     ctx.strokeStyle = color;
     ctx.lineWidth = selected ? 3.5 : 2;
-    ctx.globalAlpha = selected ? 1 : (0.45 + 0.1 * ri);
+    ctx.globalAlpha = selected ? 1 : 0.36;
 
     route.points.forEach((pt, i) => {
       if (i === 0) return;
@@ -1043,7 +937,7 @@ function drawRoutes() {
     // Cushion hit points
     route.cushionPoints.forEach((cp, ci) => {
       const p = toCanvas(cp.x, cp.y);
-      const r = selected ? 7.5 * s : 5.5 * s;
+      const r = selected ? 9 : 6;
       if (selected) { ctx.shadowColor = color; ctx.shadowBlur = 8 * s; }
       ctx.fillStyle = color;
       ctx.globalAlpha = selected ? 1 : 0.75;
@@ -1101,12 +995,21 @@ function drawRoutes() {
     });
     ctx.setLineDash([]);
 
+    // Even a blocked first segment must leave an editable handle on the rail.
+    if (!customRoute.cushionPoints.length && customRoute.aimPoint) {
+      const aim = toCanvas(customRoute.aimPoint.x, customRoute.aimPoint.y);
+      ctx.strokeStyle = '#ffd86a';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(aim.x, aim.y, 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffd86a';
+      ctx.beginPath(); ctx.arc(aim.x, aim.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
     // Cushion hit points
     customRoute.cushionPoints.forEach((cp, ci) => {
       const p = toCanvas(cp.x, cp.y);
       ctx.shadowColor = color; ctx.shadowBlur = 10 * s;
       ctx.fillStyle = color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 7.5 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#000';
@@ -1116,8 +1019,8 @@ function drawRoutes() {
 
       // Pulse ring on first cushion point
       if (ci === 0) {
-        const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300);
-        const r = BALL_R * s * 1.4;
+        const pulse = prefersReducedMotion?.matches ? 1 : 0.5 + 0.5 * Math.sin(Date.now() / 300);
+        const r = Math.max(11, BALL_R * s * 1.4);
         ctx.strokeStyle = `rgba(240, 192, 64, ${0.35 + pulse * 0.4})`;
         ctx.lineWidth = 3; ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
@@ -1210,46 +1113,18 @@ function drawDragPreview() {
   ctx.setLineDash([]);
 }
 
-function drawSimOverlay() {
-  const cw = canvas.width / (Math.min(window.devicePixelRatio || 1, 2));
-  const ch = canvas.height / (Math.min(window.devicePixelRatio || 1, 2));
-
-  // During simulation: show ball position debug at top-left
-  if (simRunning && simPhysicsBodies) {
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(6, 6, 190, 28);
-    ctx.fillStyle = '#fff';
-    ctx.font = '12px -apple-system, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText('模拟中 · 等待所有球停止', 12, 13);
-    return; // don't show result overlay during sim
-  }
-
-  if (!simResult) return;
-
-  const midX = cw / 2;
-  const midY = ch / 2;
-
-  // Dim background
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(0, 0, cw, ch);
-
-  // Result badge
-  const text = simulationResultLabel(simResult);
-  const color = simResult.success ? '#4CAF50' : simResult.cueScratched ? '#FF9800' : '#f44336';
-
-  ctx.fillStyle = color;
-  ctx.font = 'bold 28px -apple-system, "PingFang SC", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Text shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillText(text, midX + 1, midY + 1);
-  ctx.fillStyle = color;
-  ctx.fillText(text, midX, midY);
+// Coordinates are useful during placement, but never obscure a simulation.
+function drawDragCoordinates() {
+  if (!draggingBall || !tableGesture?.moved) return;
+  const p = toCanvas(draggingBall.x, draggingBall.y);
+  const label = Math.round(draggingBall.x) + ' × ' + Math.round(draggingBall.y) + ' mm';
+  const x = Math.min(Math.max(p.x, 65), 2 * tableOriginX + tableCanvasW - 65);
+  const y = p.y < 55 ? p.y + 45 : p.y - 42;
+  ctx.fillStyle = '#04161ee6'; ctx.fillRect(x - 62, y - 13, 124, 26);
+  ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y);
 }
+
 
 function drawAll() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1258,27 +1133,20 @@ function drawAll() {
   drawRoutes();
   drawBalls();
   drawDragPreview();
-  drawSimOverlay();
+  drawDragCoordinates();
 }
 
 let lastFrameTime = 0;
-const IDLE_FPS = 4; // frames per second when nothing is animating
-
 function loop(now) {
-  drawAll();
-
-  // Idle optimization: throttle to IDLE_FPS when nothing is animating
-  const hasAnimation = simRunning || customRoute || (pocketTarget && selectedType === 'pocket');
-  if (!hasAnimation) {
-    const elapsed = now - lastFrameTime;
-    if (elapsed < 1000 / IDLE_FPS) {
-      requestAnimationFrame(loop);
-      return;
-    }
+  const pulsing = !prefersReducedMotion?.matches && (customRoute || pocketTarget || selectedType === 'pocket');
+  if (needsPaint || simRunning || draggingBall || isDraggingCushionPoint || (pulsing && now - lastFrameTime >= 80)) {
+    drawAll();
+    needsPaint = false;
+    lastFrameTime = now;
   }
-  lastFrameTime = now;
   requestAnimationFrame(loop);
 }
+
 
 // ==================== TOUCH INTERACTION ====================
 function getEventPos(e) {
@@ -1288,14 +1156,16 @@ function getEventPos(e) {
   return { x: clientX - rect.left, y: clientY - rect.top };
 }
 
-function findBallAt(logX, logY) {
+function findBallAt(logX, logY, hitSlop) {
+  const touchRadius = Math.max(BALL_R * 1.3, hitSlop / Math.max(tableScale, 0.001));
+  let nearest = null;
   for (let i = balls.length - 1; i >= 0; i--) {
     const dx = balls[i].x - logX;
     const dy = balls[i].y - logY;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < BALL_R * 1.3) return { ball: balls[i], index: i };
+    if (dist < touchRadius && (!nearest || dist < nearest.distance)) nearest = { ball: balls[i], index: i, distance: dist };
   }
-  return null;
+  return nearest;
 }
 
 function isInsideTable(x, y) {
@@ -1310,7 +1180,7 @@ function overlapsAnyBall(x, y, excludeIndex) {
     if (i === excludeIndex) continue;
     const dx = balls[i].x - x;
     const dy = balls[i].y - y;
-    if (Math.sqrt(dx * dx + dy * dy) < minDist) return true;
+    if (Math.hypot(dx, dy) < minDist - 1e-6) return true;
   }
   return false;
 }
@@ -1326,251 +1196,156 @@ function invalidateLayout() {
   simResult = null;
 }
 
+function reportLayoutIssue(message) {
+  const info = document.getElementById('routeInfo');
+  info.textContent = message;
+  info.className = 'route-info error';
+}
 function addBall(x, y, type) {
-  if (!isInsideTable(x, y)) return;
-  if (overlapsAnyBall(x, y, -1)) return;
+  if (!isInsideTable(x, y)) return reportLayoutIssue('请把球心放在台面内，离库边至少一个球半径。');
+  const replacing = type === 'obstacle' ? -1 : balls.findIndex(ball => ball.type === type);
+  if (balls.length >= 16 && replacing < 0) return reportLayoutIssue('台面最多放 16 颗球，请先删除一个球位。');
+  if (overlapsAnyBall(x, y, replacing)) return reportLayoutIssue('两个球不能重叠。可用「精确摆球」调整。');
   pushUndo();
-  if (type === 'cue') {
-    balls = balls.filter(b => b.type !== 'cue');
-  }
-  if (type === 'target') {
-    balls = balls.filter(b => b.type !== 'target');
-  }
+  if (replacing >= 0) balls.splice(replacing, 1);
   balls.push({ x, y, type });
   invalidateLayout();
-  updateInfo();
+  selectPlacementType(type === 'obstacle' ? type : nextPlacement());
 }
 
-let longPressTimer = null;
-let longPressTriggered = false;
-let longPressStartTime = 0;
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (simRunning) return;
-  const pos = getEventPos(e);
-  const log = toLogical(pos.x, pos.y);
-
-  // Cushion drag on first cushion point (main interface, no modal needed)
-  if (calculatedRoutes.length > 0) {
-    // If custom route exists, check tap on ORIGINAL first point → reset custom
-    if (customRoute && selectedRouteIndex < calculatedRoutes.length) {
-      const origCp = calculatedRoutes[selectedRouteIndex].cushionPoints[0];
-      const odx = log.x - origCp.x, ody = log.y - origCp.y;
-      if (Math.sqrt(odx * odx + ody * ody) < BALL_R * 5) {
-        customRoute = null;
-        return;
-      }
-    }
-    // Check tap on current first cushion point → start drag
-    const route = customRoute || calculatedRoutes[selectedRouteIndex];
-    if (route && route.cushionPoints.length > 0) {
-      const firstCp = route.cushionPoints[0];
-      const dx = log.x - firstCp.x, dy = log.y - firstCp.y;
-      if (Math.sqrt(dx * dx + dy * dy) < BALL_R * 10) {
-        cushionDragStartPos = { x: log.x, y: log.y };
-        e.preventDefault();
-        return;
-      }
-    }
-  }
-
-  // Check if tapping on a route cushion hit point to select that route
-  if (calculatedRoutes.length > 1) {
-    const tapRadius = BALL_R * 3; // generous tap target
-    for (let ri = 0; ri < calculatedRoutes.length; ri++) {
-      for (const cp of calculatedRoutes[ri].cushionPoints) {
-        const dx = log.x - cp.x;
-        const dy = log.y - cp.y;
-        if (Math.sqrt(dx * dx + dy * dy) < tapRadius) {
-          selectedRouteIndex = ri;
-          updateRouteSelector();
-          return;
-        }
-      }
-    }
-  }
-
-  if (selectedType === 'pocket') {
-    // Find nearest pocket within generous range
-    let nearest = null;
-    let minDist = Infinity;
-    POCKET_POSITIONS.forEach((pp) => {
-      const dx = log.x - pp.x;
-      const dy = log.y - pp.y;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < minDist) { minDist = d; nearest = pp; }
-    });
-    if (nearest && minDist < POCKET_R * 3) {
-      pushUndo();
-      pocketTarget = { x: nearest.x, y: nearest.y };
-      invalidateLayout();
-      updateInfo();
-    }
-    return;
-  }
-
-  // Check if tapping on existing ball
-  const found = findBallAt(log.x, log.y);
-  if (found) {
-    longPressTriggered = false;
-    longPressStartTime = Date.now();
-    // Set up long press to delete
-    longPressTimer = setTimeout(() => {
-      longPressTriggered = true;
-      pushUndo();
-      balls.splice(found.index, 1);
-      invalidateLayout();
-      draggingBall = null;
-      updateInfo();
-    }, 600);
-
-    draggingBall = found.ball;
-    dragOffset.x = found.ball.x - log.x;
-    dragOffset.y = found.ball.y - log.y;
-    dragStartPos = { x: found.ball.x, y: found.ball.y };
-    canvas.setPointerCapture(e.pointerId);
-    return;
-  }
-
-  // Add new ball at tap position
-  addBall(log.x, log.y, selectedType);
-});
-
-// Touch start handler for mobile cushion drag
-canvas.addEventListener('touchstart', (e) => {
-  if (simRunning) return;
-  if (!calculatedRoutes.length) return;
-  if (e.touches.length !== 1) return;
-  const touch = e.touches[0];
-  const pos = getEventPos({ clientX: touch.clientX, clientY: touch.clientY });
-  const log = toLogical(pos.x, pos.y);
-
-  // Reset custom on tap of original first cushion point
-  if (customRoute && selectedRouteIndex < calculatedRoutes.length) {
-    const origCp = calculatedRoutes[selectedRouteIndex].cushionPoints[0];
-    const odx = log.x - origCp.x, ody = log.y - origCp.y;
-    if (Math.sqrt(odx * odx + ody * ody) < BALL_R * 5) {
-      customRoute = null;
-      e.preventDefault();
-      return;
-    }
-  }
-  // Start drag
-  const route = customRoute || calculatedRoutes[selectedRouteIndex];
-  if (route && route.cushionPoints.length > 0) {
-    const firstCp = route.cushionPoints[0];
-    const dx = log.x - firstCp.x, dy = log.y - firstCp.y;
-    if (Math.sqrt(dx * dx + dy * dy) < BALL_R * 10) {
-      cushionDragStartPos = { x: log.x, y: log.y };
-      e.preventDefault();
-    }
-  }
-}, { passive: false });
-
-// ==================== CUSHION DRAG (document-level for reliability) ====================
-function handleCushionDragMove(e) {
-  if (!cushionDragStartPos) return;
-  const pos = getEventPos(e);
-  const log = toLogical(pos.x, pos.y);
-  const moveDx = log.x - cushionDragStartPos.x;
-  const moveDy = log.y - cushionDragStartPos.y;
-  if (!isDraggingCushionPoint && Math.abs(moveDx) + Math.abs(moveDy) < 3) return;
-  isDraggingCushionPoint = true;
-  const route = calculatedRoutes[selectedRouteIndex];
-  if (route && route.cushionPoints.length > 0) {
-    adjustedFirstCushion = snapToCushionSegment(log, route.sequence[0]);
-    customRoute = recalcPathFromFirstCushion(route, adjustedFirstCushion);
-  }
-  e.preventDefault();
-}
-
-function handleCushionDragUp(e) {
-  if (!cushionDragStartPos) return;
-  if (!isDraggingCushionPoint) {
-    customRoute = null; // tap, not drag — reset
-  }
-  isDraggingCushionPoint = false;
-  cushionDragStartPos = null;
-}
-
-document.addEventListener('pointermove', handleCushionDragMove, { passive: false });
-document.addEventListener('pointerup', handleCushionDragUp);
-// Touch event fallback for mobile
-document.addEventListener('touchmove', handleCushionDragMove, { passive: false });
-document.addEventListener('touchend', handleCushionDragUp);
-
-canvas.addEventListener('pointermove', (e) => {
-  // Cushion drag (canvas-level, works with pointer capture)
-  handleCushionDragMove(e);
-  if (cushionDragStartPos) return;
-  if (!draggingBall) return;
-  if (longPressTriggered) return;
-
-  // Cancel long press if moving
-  if (longPressTimer && Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0) > 5) {
-    clearTimeout(longPressTimer);
-    longPressTimer = null;
-  }
-
-  const pos = getEventPos(e);
-  const log = toLogical(pos.x, pos.y);
-
-  let newX = log.x + dragOffset.x;
-  let newY = log.y + dragOffset.y;
-
-  // Clamp inside table
-  newX = Math.max(BALL_R, Math.min(TABLE_W - BALL_R, newX));
-  newY = Math.max(BALL_R, Math.min(TABLE_H - BALL_R, newY));
-
-  // Block overlap with other balls
-  const dragIdx = balls.indexOf(draggingBall);
-  if (!overlapsAnyBall(newX, newY, dragIdx)) {
-    draggingBall.x = newX;
-    draggingBall.y = newY;
-    invalidateLayout();
-  }
-  updateInfo();
-});
-
-canvas.addEventListener('pointerup', () => {
-  // Cushion drag cleanup handled at document level
-  if (cushionDragStartPos) return;
+let longPressTimer = null, longPressStartTime = 0;
+let tableGesture = null;
+function cancelLongPress() {
   clearTimeout(longPressTimer);
   longPressTimer = null;
   longPressStartTime = 0;
-  if (!longPressTriggered) {
-    // Push undo if ball was actually moved
-    if (draggingBall && dragStartPos) {
-      const dx = draggingBall.x - dragStartPos.x;
-      const dy = draggingBall.y - dragStartPos.y;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-        const movedIndex = balls.indexOf(draggingBall);
-        pushUndo({
-          balls: balls.map((b, i) => i === movedIndex
-            ? { x: dragStartPos.x, y: dragStartPos.y, type: b.type }
-            : { x: b.x, y: b.y, type: b.type }),
-          pocketTarget: pocketTarget ? { ...pocketTarget } : null,
-          calculatedRoutes: [],
-        });
-      }
+}
+function chooseRoute(index) {
+  if (!calculatedRoutes[index]) return;
+  if (index === selectedRouteIndex && !customRoute) return;
+  stopSimulation();
+  physicsTrails = [];
+  selectedRouteIndex = index;
+  customRoute = null;
+  adjustedFirstCushion = null;
+  updateInfo();
+}
+function beginTableGesture(event) {
+  if (simRunning || tableGesture || event.isPrimary === false || event.button > 0) return;
+  const start = getEventPos(event);
+  const log = toLogical(start.x, start.y);
+  const distance = point => Math.hypot(point.x - log.x, point.y - log.y) * tableScale;
+  const found = findBallAt(log.x, log.y, event.pointerType === 'touch' ? 18 : 9);
+  const ballDistance = found ? distance(found.ball) : Infinity;
+  // Choose by visible CSS pixels, not table mm. A large invisible rail target
+  // must never steal a nearby ball drag or an intentionally selected pocket.
+  const nearPocket = POCKET_POSITIONS.reduce((best, p) => distance(p) < distance(best) ? p : best);
+  if (selectedType === 'pocket' && distance(nearPocket) <= Math.max(20, nearPocket.r * tableScale + 6)
+      && distance(nearPocket) < ballDistance) {
+    if (pocketTarget?.x !== nearPocket.x || pocketTarget?.y !== nearPocket.y) {
+      pushUndo();
+      pocketTarget = { x: nearPocket.x, y: nearPocket.y };
+      invalidateLayout();
     }
-    draggingBall = null;
-    dragStartPos = null;
+    selectPlacementType(nextPlacement());
+    return;
   }
-});
-
-canvas.addEventListener('pointerleave', () => {
-  clearTimeout(longPressTimer);
-  longPressTimer = null;
-  draggingBall = null;
-});
+  const hits = calculatedRoutes.flatMap((route, index) =>
+    route.cushionPoints.map((point, order) => ({ point, index, order })));
+  if (customRoute?.aimPoint) hits.unshift({ point: customRoute.aimPoint, index: selectedRouteIndex, order: 0 });
+  const nearestHit = hits.reduce((best, hit) =>
+    !best || distance(hit.point) < distance(best.point) ? hit : best, null);
+  const radius = event.pointerType === 'touch' ? 19 : 13;
+  if (nearestHit && distance(nearestHit.point) < Math.min(radius, ballDistance)) {
+    if (nearestHit.index !== selectedRouteIndex || nearestHit.order !== 0) {
+      chooseRoute(nearestHit.index);
+      return;
+    }
+    tableGesture = { kind: 'rail', pointerId: event.pointerId, start, before: tableSnapshot() };
+  } else if (found) {
+    draggingBall = found.ball;
+    dragOffset = { x: found.ball.x - log.x, y: found.ball.y - log.y };
+    tableGesture = { kind: 'ball', pointerId: event.pointerId, start, before: tableSnapshot(), index: found.index };
+    longPressStartTime = Date.now();
+    longPressTimer = setTimeout(() => {
+      if (tableGesture?.kind !== 'ball' || tableGesture.moved || balls[found.index] !== found.ball) return;
+      pushUndo(tableGesture.before);
+      balls.splice(found.index, 1);
+      cancelLongPress();
+      tableGesture = draggingBall = null;
+      invalidateLayout();
+      selectPlacementType(nextPlacement());
+    }, 600);
+  } else {
+    if (selectedType !== 'pocket') addBall(log.x, log.y, selectedType);
+    else reportLayoutIssue('请点选台边的六个袋口之一。');
+    return;
+  }
+  canvas.setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+}
+function moveTableGesture(event) {
+  const gesture = tableGesture;
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  const pos = getEventPos(event);
+  if (!gesture.moved && Math.hypot(pos.x - gesture.start.x, pos.y - gesture.start.y) < 4) return;
+  const log = toLogical(pos.x, pos.y);
+  cancelLongPress();
+  gesture.moved = true;
+  if (gesture.kind === 'rail') {
+    const route = calculatedRoutes[selectedRouteIndex];
+    if (!route) return;
+    isDraggingCushionPoint = true;
+    adjustedFirstCushion = snapToCushionSegment(log, route.sequence[0]);
+    customRoute = recalcPathFromFirstCushion(route, adjustedFirstCushion);
+    if (!gesture.changed) { stopSimulation(); physicsTrails = []; }
+    gesture.changed = true;
+  } else {
+    const x = Math.max(BALL_R, Math.min(TABLE_W - BALL_R, log.x + dragOffset.x));
+    const y = Math.max(BALL_R, Math.min(TABLE_H - BALL_R, log.y + dragOffset.y));
+    if (overlapsAnyBall(x, y, gesture.index)) return;
+    if (!gesture.changed) invalidateLayout();
+    gesture.changed = true;
+    draggingBall.x = x;
+    draggingBall.y = y;
+  }
+}
+function finishTableGesture(event, cancelled = false) {
+  const gesture = tableGesture;
+  if (!gesture || (event?.pointerId != null && gesture.pointerId !== event.pointerId)) return;
+  cancelLongPress();
+  tableGesture = draggingBall = null;
+  isDraggingCushionPoint = false;
+  if (cancelled) {
+    needsPaint = true;
+    if (gesture.changed) restoreTable(gesture.before);
+    return;
+  }
+  if (gesture.kind === 'rail' && !gesture.moved && customRoute) {
+    pushUndo(gesture.before);
+    customRoute = null;
+    adjustedFirstCushion = null;
+    stopSimulation();
+    physicsTrails = [];
+  } else if (gesture.changed) pushUndo(gesture.before);
+  updateInfo();
+}
+canvas.addEventListener('pointerdown', beginTableGesture);
+canvas.addEventListener('pointermove', moveTableGesture);
+canvas.addEventListener('pointerup', event => finishTableGesture(event));
+canvas.addEventListener('pointercancel', event => finishTableGesture(event, true));
+canvas.addEventListener('lostpointercapture', event => finishTableGesture(event, true));
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+window.addEventListener('blur', () => finishTableGesture(null, true));
 
 // The page and the regression tests use the same calculation module.
 function calculateKickRoutes() {
   const cue = balls.find(b => b.type === 'cue');
   const target = balls.find(b => b.type === 'target');
   if (!cue || !target || !pocketTarget) return [];
-  return solveKickRoutes(cue, target, pocketTarget, balls.filter(b => b.type === 'obstacle'), cushionCount);
+  const obstacles = balls.filter(b => b.type === 'obstacle');
+  const candidates = solveKickRoutes(cue, target, pocketTarget, obstacles, cushionCount, { limit: 20 });
+  return rankRouteAdvice(candidates, { cue, target, pocket: pocketTarget, obstacles, cushionCount }).slice(0, 5);
 }
 
 // ==================== CUSTOM POOL PHYSICS ENGINE ====================
@@ -1578,12 +1353,6 @@ function calculateKickRoutes() {
 // Based on sliding/rolling friction model and momentum-conserving collisions
 
 const PHYS_DT = 1 / 60; // simulation timestep (seconds)
-const PHYS_G = 9810; // gravity mm/s² (for cloth friction)
-const PHYS_MU_SLIDE = 0.20; // pooltool generic pool-ball baseline
-const PHYS_MU_ROLL = 0.01;
-const PHYS_BALL_E = 0.95;
-
-// Side-spin physics (2.5D model): independent vertical-axis rotation
 const PHYS_MAX_TRAIL_POINTS = 1800; // up to 30 seconds at 60 physics steps/s
 
 // ==================== AUDIO ENGINE ====================
@@ -1662,6 +1431,7 @@ document.getElementById('btnSound').addEventListener('click', () => {
   ensureAudio();
   soundEnabled = !soundEnabled;
   const btn = document.getElementById('btnSound');
+  btn.setAttribute('aria-pressed', String(soundEnabled));
   if (soundEnabled) {
     btn.textContent = '🔊';
     btn.classList.remove('muted');
@@ -1670,57 +1440,6 @@ document.getElementById('btnSound').addEventListener('click', () => {
     btn.classList.add('muted');
   }
 });
-
-// Build cushion line segments (with pocket gaps)
-function buildCushionSegments() {
-  const segs = [];
-  function add(x1, y1, x2, y2, horiz) {
-    if (horiz) {
-      const gaps = [
-        { pos: 0, r: POCKET_R },
-        { pos: TABLE_W, r: POCKET_R },
-        { pos: TABLE_W / 2, r: SIDE_POCKET_R },
-      ].sort((a, b) => a.pos - b.pos);
-      let start = 0;
-      for (const g of gaps) {
-        const gs = g.pos - g.r - BALL_R;
-        const ge = g.pos + g.r + BALL_R;
-        if (gs > start) segs.push({ x1: x1 + start, y1, x2: x1 + gs, y2, horiz: true });
-        start = Math.max(start, ge);
-      }
-      if (start < TABLE_W) segs.push({ x1: x1 + start, y1, x2, y2, horiz: true });
-    } else {
-      const gaps = [
-        { pos: 0, r: POCKET_R },
-        { pos: TABLE_H, r: POCKET_R },
-      ].sort((a, b) => a.pos - b.pos);
-      let start = 0;
-      for (const g of gaps) {
-        const gs = g.pos - g.r - BALL_R;
-        const ge = g.pos + g.r + BALL_R;
-        if (gs > start) segs.push({ x1, y1: y1 + start, x2, y2: y1 + gs, horiz: false });
-        start = Math.max(start, ge);
-      }
-      if (start < TABLE_H) segs.push({ x1, y1: y1 + start, x2, y2, horiz: false });
-    }
-  }
-  add(0, 0, TABLE_W, 0, true);
-  add(0, TABLE_H, TABLE_W, TABLE_H, true);
-  add(0, 0, 0, TABLE_H, false);
-  add(TABLE_W, 0, TABLE_W, TABLE_H, false);
-  return segs;
-}
-
-const CUSHION_SEGMENTS = buildCushionSegments();
-
-// closest point on segment
-function closestPt(px, py, x1, y1, x2, y2) {
-  const dx = x2 - x1, dy = y2 - y1;
-  const l2 = dx * dx + dy * dy;
-  if (l2 === 0) return { x: x1, y: y1 };
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
-  return { x: x1 + t * dx, y: y1 + t * dy };
-}
 
 // ==================== AIMING MODAL FUNCTIONS ====================
 function drawCueFaceCanvas() {
@@ -1783,6 +1502,7 @@ function setupCueFaceCanvas() {
   };
   c.addEventListener('pointerdown', (e) => {
     e.preventDefault(); isDraggingCueFace = true;
+    c.setPointerCapture?.(e.pointerId);
     const hit = getHit(e); cueFaceHitX = hit.x; cueFaceHitY = hit.y;
     syncCueFromFace(); drawCueFaceCanvas();
   });
@@ -1791,7 +1511,19 @@ function setupCueFaceCanvas() {
     const hit = getHit(e); cueFaceHitX = hit.x; cueFaceHitY = hit.y;
     syncCueFromFace(); drawCueFaceCanvas();
   });
-  window.addEventListener('pointerup', () => { isDraggingCueFace = false; });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    c.addEventListener(type, () => { isDraggingCueFace = false; });
+  }
+  c.addEventListener('keydown', event => {
+    const delta = event.shiftKey ? .10 : .02;
+    const shifts = { ArrowUp: [0,-delta], ArrowDown: [0,delta], ArrowLeft: [-delta,0], ArrowRight: [delta,0], Home: [.5 - cueFaceHitX,.5 - cueFaceHitY] };
+    if (!Object.hasOwn(shifts, event.key)) return;
+    event.preventDefault();
+    const [x,y] = shifts[event.key];
+    cueFaceHitX += x; cueFaceHitY += y;
+    clampFace();
+    syncCueFromFace(); drawCueFaceCanvas();
+  });
 }
 
 function syncCueFromFace() {
@@ -1811,210 +1543,35 @@ function syncFaceFromCue() {
   if (cueSpin === 'left') cueFaceHitX = 0.12;
   else if (cueSpin === 'right') cueFaceHitX = 0.88;
   else cueFaceHitX = 0.5;
+  clampFace();
 }
 
+function clampFace() {
+  const x = cueFaceHitX - .5, y = cueFaceHitY - .5;
+  const scale = Math.max(1, Math.hypot(x, y) * 2);
+  cueFaceHitX = .5 + x / scale;
+  cueFaceHitY = .5 + y / scale;
+}
 function syncAllCueControls() {
-  document.querySelectorAll('[data-height]').forEach(b => b.classList.toggle('active', b.dataset.height === cueHeight));
-  document.querySelectorAll('.modal-height-btn').forEach(b => b.classList.toggle('active', b.dataset.height === cueHeight));
-  document.querySelectorAll('[data-spin]').forEach(b => b.classList.toggle('active', b.dataset.spin === cueSpin));
-  document.querySelectorAll('.modal-spin-btn').forEach(b => b.classList.toggle('active', b.dataset.spin === cueSpin));
-  document.getElementById('speedSlider').value = cueSpeed;
-  document.getElementById('speedVal').textContent = cueSpeed;
-  const ms = document.getElementById('modalSpeedSlider');
-  if (ms) { ms.value = cueSpeed; document.getElementById('modalSpeedVal').textContent = cueSpeed + ' m/s'; }
+  document.querySelectorAll('[data-height]').forEach(b => press(b, b.dataset.height === cueHeight));
+  document.querySelectorAll('[data-spin]').forEach(b => press(b, b.dataset.spin === cueSpin));
+  for (const prefix of ['', 'modal']) {
+    const speedId = prefix ? 'modalSpeed' : 'speed';
+    document.getElementById(speedId + 'Slider').value = cueSpeed;
+    document.getElementById(speedId + 'Val').textContent = cueSpeed + ' m/s';
+  }
+  const x = Math.round((cueFaceHitX - .5) * 200), y = Math.round((cueFaceHitY - .5) * 200);
+  document.getElementById('cuePointReadout').textContent = [
+    x ? (x < 0 ? '左 ' : '右 ') + Math.abs(x) + '%' : '',
+    y ? (y < 0 ? '高 ' : '低 ') + Math.abs(y) + '%' : '',
+  ].filter(Boolean).join(' · ') || '正中';
 }
 
 function recalcPathFromFirstCushion(route, newFirstCushion) {
-  // Pure reflection — trace natural ball path from adjusted first cushion point
-  const cueBall = balls.find(b => b.type === 'cue');
-  if (!cueBall) return null;
-
-  // Cushion normals (pointing inward to table)
-  function getNormal(idx) {
-    if (idx === 0) return { nx: 0, ny: 1 };   // top
-    if (idx === 1) return { nx: 0, ny: -1 };  // bottom
-    if (idx === 2) return { nx: 1, ny: 0 };   // left
-    return { nx: -1, ny: 0 };                  // right
-  }
-
-  function reflectDir(dx, dy, nx, ny) {
-    const dot = 2 * (dx * nx + dy * ny);
-    return { dx: dx - dot * nx, dy: dy - dot * ny };
-  }
-
-  // Convert table-edge point to ghost-cushion coordinates
-  const seqIndices = route.sequence.map(name => CUSHIONS.findIndex(c => c.name === name));
-  const firstIdx = seqIndices[0];
-  const firstCush = CUSHIONS[firstIdx];
-  let cx = newFirstCushion.x, cy = newFirstCushion.y;
-  if (firstCush.horiz) {
-    cx = newFirstCushion.x;
-    cy = firstCush.y1 === 0 ? BALL_R : TABLE_H - BALL_R;
-  } else {
-    cx = firstCush.x1 === 0 ? BALL_R : TABLE_W - BALL_R;
-    cy = newFirstCushion.y;
-  }
-
-  const newHitPoints = [{ x: cx, y: cy }];
-  const newAllPoints = [{ x: cueBall.x, y: cueBall.y }, { x: cx, y: cy }];
-
-  // Incoming direction
-  let dirX = cx - cueBall.x, dirY = cy - cueBall.y;
-  const inLen = Math.sqrt(dirX * dirX + dirY * dirY);
-  if (inLen < 0.01) return null;
-  dirX /= inLen; dirY /= inLen;
-
-  // Reflect off first cushion
-  const n0 = getNormal(firstIdx);
-  const r0 = reflectDir(dirX, dirY, n0.nx, n0.ny);
-  dirX = r0.dx; dirY = r0.dy;
-
-  // Table edges for boundary checks
-  const tEdges = [
-    { x1: 0, y1: 0, x2: TABLE_W, y2: 0, horiz: true },
-    { x1: 0, y1: TABLE_H, x2: TABLE_W, y2: TABLE_H, horiz: true },
-    { x1: 0, y1: 0, x2: 0, y2: TABLE_H, horiz: false },
-    { x1: TABLE_W, y1: 0, x2: TABLE_W, y2: TABLE_H, horiz: false },
-  ];
-
-  // Trace reflections
-  const targetBall = balls.find(b => b.type === 'target');
-  let hitTarget = false;
-  const maxBounces = Math.min(seqIndices.length + 2, 6);
-  for (let bounce = 1; bounce <= maxBounces; bounce++) {
-    // Check if current ray hits target ball before hitting a cushion
-    if (targetBall && pocketTarget && !hitTarget) {
-      const rayLen = 10000;
-      const rx = cx + dirX * rayLen, ry = cy + dirY * rayLen;
-      const dSq = distToSegmentSq(targetBall.x, targetBall.y, cx, cy, rx, ry);
-      if (dSq < (BALL_R * 2.2) ** 2) {
-        // Ghost ball: ray-circle intersection (sphere-sphere contact)
-        // Ray: P = O + t*D, target at C, contact when |P - C| = BALL_R*2
-        const R = BALL_R * 2;
-        const vx = cx - targetBall.x, vy = cy - targetBall.y;
-        const a = dirX * dirX + dirY * dirY; // = 1 (normalized)
-        const b = 2 * (vx * dirX + vy * dirY);
-        const c = vx * vx + vy * vy - R * R;
-        const disc = b * b - 4 * a * c;
-        if (disc >= 0) {
-          const tHit = (-b - Math.sqrt(disc)) / (2 * a);
-          if (tHit > 0.001) {
-            const gbX = cx + dirX * tHit, gbY = cy + dirY * tHit;
-            newAllPoints.push({ x: gbX, y: gbY });
-
-            // Target ball away from ghost → through target center
-            const tgtDirX = targetBall.x - gbX;
-            const tgtDirY = targetBall.y - gbY;
-            const tgtLen = Math.sqrt(tgtDirX * tgtDirX + tgtDirY * tgtDirY);
-            const tdx2 = tgtDirX / tgtLen;
-            const tdy2 = tgtDirY / tgtLen;
-
-          // Trace target ball from its position to nearest pocket or cushion
-          let tgtEnd = null, tgtBestT = Infinity;
-          for (const pp of POCKET_POSITIONS) {
-            const pdx = pp.x - targetBall.x, pdy = pp.y - targetBall.y;
-            const pdist = Math.sqrt(pdx * pdx + pdy * pdy);
-            const dot = (pdx * tdx2 + pdy * tdy2) / pdist;
-            if (dot > 0.95) {
-              // Check if ray passes within pocket radius
-              const dSq2 = distToSegmentSq(pp.x, pp.y, targetBall.x, targetBall.y,
-                targetBall.x + tdx2 * pdist * 1.5, targetBall.y + tdy2 * pdist * 1.5);
-              if (dSq2 < pp.r * pp.r) {
-                // Calculate intersection t
-                const projT = ((pp.x - targetBall.x) * tdx2 + (pp.y - targetBall.y) * tdy2);
-                if (projT > 0 && projT < tgtBestT) {
-                  tgtBestT = projT; tgtEnd = { x: pp.x, y: pp.y };
-                }
-              }
-            }
-          }
-          // If no pocket, extend to table edge
-          if (!tgtEnd) {
-            for (const edge of tEdges) {
-              const inter = lineIntersection(targetBall.x, targetBall.y,
-                targetBall.x + tdx2 * 5000, targetBall.y + tdy2 * 5000,
-                edge.x1, edge.y1, edge.x2, edge.y2);
-              if (inter && inter.t > 0.001 && inter.t < tgtBestT) {
-                if (edge.horiz && (inter.x >= 0 && inter.x <= TABLE_W)) { tgtBestT = inter.t; tgtEnd = inter; }
-                if (!edge.horiz && (inter.y >= 0 && inter.y <= TABLE_H)) { tgtBestT = inter.t; tgtEnd = inter; }
-              }
-            }
-          }
-          if (tgtEnd) newAllPoints.push({ x: tgtEnd.x, y: tgtEnd.y });
-          hitTarget = true;
-          }
-        }
-        if (hitTarget) break;
-      }
-    }
-
-    // Find which ghost cushion the ray hits first (within table bounds)
-    let bestInter = null, bestT = Infinity, bestIdx = -1;
-    for (let ci = 0; ci < GHOST_CUSHIONS.length; ci++) {
-      if (ci === firstIdx && bounce === 1) continue;
-      const gc = GHOST_CUSHIONS[ci];
-      const inter = lineIntersection(cx, cy, cx + dirX * 10000, cy + dirY * 10000,
-        gc.x1, gc.y1, gc.x2, gc.y2);
-      if (!inter || inter.t < 0.005 || inter.t >= bestT) continue;
-      if (!pointOnCushionSegment(inter, gc)) continue;
-      // Verify point is within table bounds
-      if (inter.x < -1 || inter.x > TABLE_W + 1 || inter.y < -1 || inter.y > TABLE_H + 1) continue;
-      bestT = inter.t; bestInter = inter; bestIdx = ci;
-    }
-
-    // Also check table edges as a closer stop
-    let edgeInter = null, edgeT = Infinity;
-    for (const edge of tEdges) {
-      const inter = lineIntersection(cx, cy, cx + dirX * 10000, cy + dirY * 10000,
-        edge.x1, edge.y1, edge.x2, edge.y2);
-      if (!inter || inter.t < 0.005 || inter.t >= edgeT) continue;
-      // Clamp to valid segment range
-      if (edge.horiz && (inter.x < 0 || inter.x > TABLE_W)) continue;
-      if (!edge.horiz && (inter.y < 0 || inter.y > TABLE_H)) continue;
-      edgeT = inter.t; edgeInter = inter;
-    }
-
-    // If edge is closer than cushion, stop at edge
-    if (edgeInter && edgeT < bestT) {
-      newAllPoints.push({ x: edgeInter.x, y: edgeInter.y });
-      break;
-    }
-
-    if (!bestInter) {
-      // Extend to table edge
-      if (edgeInter) newAllPoints.push({ x: edgeInter.x, y: edgeInter.y });
-      break;
-    }
-
-    newHitPoints.push({ x: bestInter.x, y: bestInter.y });
-    newAllPoints.push({ x: bestInter.x, y: bestInter.y });
-    cx = bestInter.x; cy = bestInter.y;
-
-    // Reflect
-    const n = getNormal(bestIdx);
-    const ref = reflectDir(dirX, dirY, n.nx, n.ny);
-    dirX = ref.dx; dirY = ref.dy;
-    seqIndices.push(bestIdx);
-  }
-
-  let totalDist = 0;
-  for (let i = 0; i < newAllPoints.length - 1; i++) {
-    const ddx = newAllPoints[i+1].x - newAllPoints[i].x;
-    const ddy = newAllPoints[i+1].y - newAllPoints[i].y;
-    totalDist += Math.sqrt(ddx * ddx + ddy * ddy);
-  }
-
-  // Build sequence from actual hit cushions
-  const actualSeq = newHitPoints.slice(1).map((hp, i) => {
-    for (const c of CUSHIONS) {
-      const dist = c.horiz ? Math.abs(hp.y - c.y1) : Math.abs(hp.x - c.x1);
-      if (dist < BALL_R * 2) return c.name;
-    }
-    return '?';
-  });
-
-  return { points: newAllPoints, cushionPoints: newHitPoints, totalDist, sequence: actualSeq, hitTarget };
+  return traceAdjustedRoute(balls.find(b => b.type === 'cue'), balls.find(b => b.type === 'target'),
+    balls.filter(b => b.type === 'obstacle'), route.sequence[0], newFirstCushion, route.sequence.length);
 }
+
 
 function snapToCushionSegment(pt, cushionName) {
   const m = POCKET_R + BALL_R;
@@ -2041,53 +1598,45 @@ function snapToCushionSegment(pt, cushionName) {
   return pt;
 }
 
+let aimSnapshot = null;
 function openAimModal() {
   if (!calculatedRoutes.length) {
     calculatedRoutes = calculateKickRoutes();
+    hasCalculated = true;
+    selectedRouteIndex = 0;
     updateInfo();
   }
   if (!calculatedRoutes.length) return;
+  aimSnapshot = { cueSpeed, cueHeight, cueSpin, cueFaceHitX, cueFaceHitY };
   aimModalOpen = true;
-  adjustedFirstCushion = null;
-  isDraggingCushionPoint = false;
-  syncFaceFromCue();
-  document.getElementById('aimModal').classList.remove('hidden');
-  document.getElementById('modalSpeedSlider').value = cueSpeed;
-  document.getElementById('modalSpeedVal').textContent = cueSpeed + ' m/s';
+  showDialog('aimModal', 'modalSpeedSlider');
   syncAllCueControls();
   drawCueFaceCanvas();
 }
-
-function closeAimModal() {
-  aimModalOpen = false;
-  isDraggingCushionPoint = false;
-  document.getElementById('aimModal').classList.add('hidden');
+function closeAimModal(commit = false) {
+  if (!aimModalOpen) return;
+  if (commit !== true && aimSnapshot) {
+    ({ cueSpeed, cueHeight, cueSpin, cueFaceHitX, cueFaceHitY } = aimSnapshot);
+  }
+  aimSnapshot = null;
+  aimModalOpen = isDraggingCueFace = false;
+  syncAllCueControls();
+  dismissDialog();
+  if (commit === true) shotSettingsChanged();
 }
-
 function runSimulationWithAdjustment(route) {
-  // Use custom route if available
-  if (customRoute) {
-    runSimulation(customRoute);
-    return;
-  }
-  if (adjustedFirstCushion && route.cushionPoints.length > 0) {
-    const orig = route.cushionPoints[0];
-    const dx = adjustedFirstCushion.x - orig.x;
-    const dy = adjustedFirstCushion.y - orig.y;
-    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      const adjustedRoute = { ...route };
-      adjustedRoute.cushionPoints = [adjustedFirstCushion, ...route.cushionPoints.slice(1)];
-      runSimulation(adjustedRoute);
-      return;
-    }
-  }
-  runSimulation(route);
+  runSimulation(customRoute || route);
 }
+
 
 function simulationResultLabel(result) {
   if (result.cueScratched) return '母球落袋';
   if (result.timedOut) return '超时，结果未定';
+  if (result.wrongFirstContact) return '母球先碰到障碍球';
+  if (result.wrongCushionSequence) return '碰库顺序与所选不符';
   if (result.wrongPocket) return '目标球进错袋';
+  if (result.targetPocketed && !result.cueContactedTarget) return '母球未碰到目标球';
+  if (!result.targetPocketed) return result.cueContactedTarget ? '目标球未进指定袋' : '母球未碰到目标球';
   return result.success ? '指定袋进球 ✓' : '未进球';
 }
 
@@ -2097,9 +1646,15 @@ function stopSimulation(finalResult) {
   simRunning = false;
   simPhysicsBodies = null;
   simResult = finalResult || null;
+  needsPaint = true;
   const btn = document.getElementById('btnSim');
   if (finalResult) {
-    btn.textContent = '再次模拟 · ' + simulationResultLabel(finalResult);
+    btn.textContent = '再次模拟';
+    const route = customRoute || calculatedRoutes[selectedRouteIndex];
+    if (route) route.simulationAssessment = finalResult.success
+      ? `模拟通过：在 ${cueSpeed} m/s、${cueHeight === 'high' ? '高杆' : cueHeight === 'low' ? '低杆' : '中杆'}、${cueSpin === 'left' ? '左赛' : cueSpin === 'right' ? '右赛' : '无赛'}设置下进入指定袋。模拟结果不是实际进球率。`
+      : `模拟未通过：${simulationResultLabel(finalResult)}。这条几何路线只保留为参考，请调整速度、杆法或选择其他路线。`;
+    updateInfo();
   } else {
     btn.textContent = '模拟验证';
   }
@@ -2108,12 +1663,13 @@ function stopSimulation(finalResult) {
 function runSimulation(route) {
   stopSimulation();
   simRunning = true;
-  document.getElementById('btnSim').textContent = '停止模拟';
+  const firstCushion = route?.aimPoint ?? route?.cushionPoints?.[0];
+  if (!firstCushion || !route?.points?.length) { stopSimulation(); return; }
+  updateInfo();
   physicsTrails = [];
 
   // --- Ball physics state (all in mm, mm/s, rad/s) ---
   const speedMs = cueSpeed * 1000; // m/s → mm/s
-  const firstCushion = route.cushionPoints[0];
   let aimAng = Math.atan2(firstCushion.y - route.points[0].y, firstCushion.x - route.points[0].x);
 
   // Actual squirt relative to the cue direction; right tip offset deflects left.
@@ -2155,233 +1711,72 @@ function runSimulation(route) {
   }));
   physicsTrails = trailData;
 
-  let targetPocketed = false;
   let targetPocket = null;
   let cuePocketed = false;
+  let cueContactedTarget = false;
+  let firstContact = null;
+  const cueRails = [];
+  // A manually adjusted aim can take a different path. Check it against
+  // the player's original choice, not the retraced line used to launch it.
+  const expectedRails = [...(calculatedRoutes[selectedRouteIndex]?.sequence ?? route.sequence ?? [])];
   const intendedPocket = { ...pocketTarget };
   let frameCount = 0;
   const MAX_FRAMES = 1800;
   const result = (timedOut = false) => {
     const correctPocket = targetPocket && targetPocket.x === intendedPocket.x && targetPocket.y === intendedPocket.y;
-    return { targetPocketed, cueScratched: cuePocketed,
-      wrongPocket: targetPocketed && !correctPocket,
-      success: !!correctPocket && !cuePocketed && !timedOut, timedOut };
+    const wrongFirstContact = firstContact != null && firstContact !== 'target';
+    const wrongCushionSequence = cueContactedTarget && (cueRails.length !== expectedRails.length ||
+      cueRails.some((name, index) => name !== expectedRails[index]));
+    return {
+      targetPocketed: !!targetPocket, cueScratched: cuePocketed, cueContactedTarget,
+      wrongPocket: !!targetPocket && !correctPocket,
+      wrongFirstContact, wrongCushionSequence, cueRails: [...cueRails],
+      success: !!correctPocket && cueContactedTarget && !wrongFirstContact &&
+        !wrongCushionSequence && !cuePocketed && !timedOut,
+      timedOut,
+    };
+  };
+
+  // Keep the exact impact vertices rather than cutting across a rail or
+  // ball collision when connecting the samples drawn at 60 Hz.
+  function recordPosition(ball, index = physBalls.indexOf(ball)) {
+    const points = trailData[index].points;
+    const last = points[points.length - 1];
+    // A resting/pocketed ball would otherwise add one zero-length stroke
+    // each frame. Preserve the exact last point, including a pocket entry.
+    if (last.x === ball.x && last.y === ball.y) return;
+    if (points.length >= PHYS_MAX_TRAIL_POINTS) points.splice(0, 100);
+    points.push({ x: ball.x, y: ball.y });
+  }
+  const hooks = {
+    onCushion(ball, name, speed) {
+      if (ball.type === 'cue' && !firstContact) cueRails.push(name);
+      recordPosition(ball);
+      playCushionSound(speed * 0.5);
+    },
+    onBall(a, b, speed) {
+      const other = a.type === 'cue' ? b : b.type === 'cue' ? a : null;
+      if (other) {
+        firstContact ??= other.type;
+        if (other.type === 'target') cueContactedTarget = true;
+      }
+      recordPosition(a); recordPosition(b);
+      playBallSound(speed);
+    },
+    onPocket(ball, pocket) {
+      if (ball.type === 'target') targetPocket = pocket;
+      if (ball.type === 'cue') cuePocketed = true;
+      recordPosition(ball);
+    },
   };
 
   function physStep() {
     if (!simRunning) return;
     if (frameCount >= MAX_FRAMES) { stopSimulation(result(true)); return; }
     frameCount++;
+    if (!stepSimulation(physBalls, PHYS_DT, hooks)) { stopSimulation(result(true)); return; }
 
-    // --- Adaptive sub-stepping: ensure no ball moves more than BALL_R*0.5 per step ---
-    let maxSpd = 0;
-    for (const pb of physBalls) {
-      if (pb.pocketed) continue;
-      const spd = Math.sqrt(pb.vx * pb.vx + pb.vy * pb.vy);
-      if (spd > maxSpd) maxSpd = spd;
-    }
-    const maxDistPerStep = BALL_R * 0.5;
-    const idealSteps = Math.max(4, Math.ceil((maxSpd * PHYS_DT) / maxDistPerStep));
-    const subSteps = Math.min(idealSteps, 24);
-    const subDt = PHYS_DT / subSteps;
-    for (let s = 0; s < subSteps; s++) {
-      // 1. Apply cloth friction + sideOmega decay
-      for (const pb of physBalls) {
-        if (pb.pocketed) continue;
-        // Decay sideOmega independently (vertical-axis rotation on cloth)
-        pb.sideOmega = decaySideOmega(pb.sideOmega, subDt);
-
-        applyClothFriction(pb, subDt, {
-          slideFriction: PHYS_MU_SLIDE,
-          rollFriction: PHYS_MU_ROLL,
-        });
-        const spd = Math.hypot(pb.vx, pb.vy);
-        pb.omega = spd > 0.01 ? (pb.vx * pb.wy - pb.vy * pb.wx) / spd : 0;
-      }
-
-      // 1.5. Save old positions for swept collision
-      for (const pb of physBalls) {
-        if (pb.pocketed) continue;
-        pb._ox = pb.x; pb._oy = pb.y;
-      }
-
-      // 2. Update positions + swept cushion collision detection
-      for (const pb of physBalls) {
-        if (pb.pocketed) continue;
-        const oldX = pb._ox, oldY = pb._oy;
-        pb.x += pb.vx * subDt;
-        pb.y += pb.vy * subDt;
-
-        // Swept collision: check if the ball's path crossed any cushion segment
-        // The ball center moves from (oldX,oldY) to (pb.x,pb.y)
-        // A cushion at y=Y is crossed when the ball center reaches Y ± BALL_R
-        let bestT = 1; // fraction of movement at collision
-        let bestSeg = null;
-        let bestNx = 0, bestNy = 0;
-
-        for (const seg of CUSHION_SEGMENTS) {
-          // Calculate the "inner edge" of the cushion (where ball center should not cross)
-          let edgeCoord, normalX, normalY;
-          if (seg.horiz) {
-            // Horizontal cushion: edge is at seg.y1 offset by BALL_R inward
-            const inward = (seg.y1 < TABLE_H / 2) ? 1 : -1;
-            edgeCoord = seg.y1 + BALL_R * inward;
-            normalX = 0; normalY = inward; // normal points INTO the table
-            // Check if ball crossed this edge
-            const dOld = oldY - edgeCoord;
-            const dNew = pb.y - edgeCoord;
-            if (dOld * dNew >= 0) continue; // same side, no crossing
-            // Check x range
-            const crossT = dOld / (dOld - dNew);
-            const crossX = oldX + (pb.x - oldX) * crossT;
-            if (crossX < seg.x1 || crossX > seg.x2) continue;
-            if (crossT < bestT) { bestT = crossT; bestSeg = seg; bestNx = normalX; bestNy = normalY; }
-          } else {
-            // Vertical cushion
-            const inward = (seg.x1 < TABLE_W / 2) ? 1 : -1;
-            edgeCoord = seg.x1 + BALL_R * inward;
-            normalX = inward; normalY = 0; // normal points INTO the table
-            const dOld = oldX - edgeCoord;
-            const dNew = pb.x - edgeCoord;
-            if (dOld * dNew >= 0) continue;
-            const crossT = dOld / (dOld - dNew);
-            const crossY = oldY + (pb.y - oldY) * crossT;
-            if (crossY < seg.y1 || crossY > seg.y2) continue;
-            if (crossT < bestT) { bestT = crossT; bestSeg = seg; bestNx = normalX; bestNy = normalY; }
-          }
-        }
-
-        if (bestSeg && bestT < 1) {
-          // Place ball at exact collision point (with tiny offset away from cushion)
-          pb.x = oldX + (pb.x - oldX) * bestT + bestNx * 0.01;
-          pb.y = oldY + (pb.y - oldY) * bestT + bestNy * 0.01;
-
-          // Side-spin-aware cushion reflection
-          const impactSpeed = Math.hypot(pb.vx, pb.vy);
-          const cushionE = calcCushionRestitution(impactSpeed);
-          const ref = reflectVelocityWithSideSpin(
-            pb.vx, pb.vy, pb.sideOmega, bestNx, bestNy, pb.r, cushionE
-          );
-          pb.vx = ref.vx;
-          pb.vy = ref.vy;
-          pb.sideOmega = ref.sideOmega;
-
-          // Simplified horizontal-spin retention at a cushion.
-          pb.wx *= 0.55;
-          pb.wy *= 0.55;
-          pb.x += pb.vx * subDt * (1 - bestT);
-          pb.y += pb.vy * subDt * (1 - bestT);
-
-          const vn = pb.vx * bestNx + pb.vy * bestNy;
-          playCushionSound(Math.abs(vn) * 0.5); // approximate pre-impact speed
-        }
-      }
-
-      // 3. Hard boundary clamp (safety net)
-      for (const pb of physBalls) {
-        if (pb.pocketed) continue;
-        const margin = pb.r;
-        const left = GHOST_CUSHIONS[2], right = GHOST_CUSHIONS[3];
-        const top = GHOST_CUSHIONS[0], bottom = GHOST_CUSHIONS[1];
-        if (pb.x < margin && !isPointInPocketOpening(pb, left)) {
-          pb.x = margin; if (pb.vx < 0) pb.vx = -pb.vx * calcCushionRestitution(Math.hypot(pb.vx, pb.vy));
-        }
-        if (pb.x > TABLE_W - margin && !isPointInPocketOpening(pb, right)) {
-          pb.x = TABLE_W - margin; if (pb.vx > 0) pb.vx = -pb.vx * calcCushionRestitution(Math.hypot(pb.vx, pb.vy));
-        }
-        if (pb.y < margin && !isPointInPocketOpening(pb, top)) {
-          pb.y = margin; if (pb.vy < 0) pb.vy = -pb.vy * calcCushionRestitution(Math.hypot(pb.vx, pb.vy));
-        }
-        if (pb.y > TABLE_H - margin && !isPointInPocketOpening(pb, bottom)) {
-          pb.y = TABLE_H - margin; if (pb.vy > 0) pb.vy = -pb.vy * calcCushionRestitution(Math.hypot(pb.vx, pb.vy));
-        }
-      }
-
-      // 4. Ball-ball collisions (swept detection)
-      for (let i = 0; i < physBalls.length; i++) {
-        const a = physBalls[i];
-        if (a.pocketed) continue;
-        for (let j = i + 1; j < physBalls.length; j++) {
-          const b = physBalls[j];
-          if (b.pocketed) continue;
-
-          // Swept collision: solve |relPos_old + t*relVel*subDt|² = (r1+r2)²
-          const relX = a._ox - b._ox, relY = a._oy - b._oy;
-          const relVx = (a.vx - b.vx) * subDt, relVy = (a.vy - b.vy) * subDt;
-          const R = a.r + b.r;
-          const A = relVx * relVx + relVy * relVy;
-          const B = 2 * (relX * relVx + relY * relVy);
-          const C = relX * relX + relY * relY - R * R;
-
-          let hitT = -1;
-          if (A < 0.01) {
-            // Balls barely moving relative to each other — check overlap
-            if (C < 0) hitT = 0;
-          } else {
-            const disc = B * B - 4 * A * C;
-            if (disc >= 0) {
-              const t0 = (-B - Math.sqrt(disc)) / (2 * A);
-              if (t0 >= 0 && t0 <= 1) hitT = t0;
-            }
-          }
-          if (hitT < 0) continue;
-
-          // Place both balls at exact collision point using saved old positions
-          if (hitT > 0) {
-            a.x = a._ox + a.vx * subDt * hitT;
-            a.y = a._oy + a.vy * subDt * hitT;
-            b.x = b._ox + b.vx * subDt * hitT;
-            b.y = b._oy + b.vy * subDt * hitT;
-          }
-
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 0.01) continue;
-          const nx = dx / dist, ny = dy / dist;
-
-          // Separate balls
-          const overlap = (R - dist) / 2;
-          a.x -= nx * overlap; a.y -= ny * overlap;
-          b.x += nx * overlap; b.y += ny * overlap;
-
-          // Relative normal velocity
-          const dvn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-          if (dvn <= 0) continue; // separating
-          playBallSound(dvn);
-          // Equal-mass impulse
-          const jn = dvn * (1 + PHYS_BALL_E) / 2;
-          a.vx -= jn * nx; a.vy -= jn * ny;
-          b.vx += jn * nx; b.vy += jn * ny;
-          // Equal-height, frictionless sphere contact preserves horizontal spin.
-          // Cloth friction in the next step produces follow or draw naturally.
-          const remaining = subDt * (1 - Math.max(0, hitT));
-          a.x += a.vx * remaining; a.y += a.vy * remaining;
-          b.x += b.vx * remaining; b.y += b.vy * remaining;
-        }
-      }
-
-      // 5. Pocket detection
-      for (const pb of physBalls) {
-        if (pb.pocketed) continue;
-        for (const pp of POCKET_POSITIONS) {
-          const d = Math.sqrt((pb.x - pp.x) ** 2 + (pb.y - pp.y) ** 2);
-          if (d < pp.r + BALL_R * 0.5) {
-            pb.pocketed = true;
-            if (pb.type === 'target') { targetPocketed = true; targetPocket = pp; }
-            if (pb.type === 'cue') cuePocketed = true;
-            break;
-          }
-        }
-      }
-    } // end sub-steps
-
-    // Record trails (with point limit for memory safety)
-    physBalls.forEach((pb, i) => {
-      if (trailData[i].points.length >= PHYS_MAX_TRAIL_POINTS) {
-        trailData[i].points.splice(0, trailData[i].points.length - PHYS_MAX_TRAIL_POINTS + 100);
-      }
-      trailData[i].points.push({ x: pb.x, y: pb.y });
-    });
+    physBalls.forEach(recordPosition);
 
     // Stop checks
 
@@ -2424,8 +1819,53 @@ const photoLoading = document.getElementById('photoLoading');
 const photoStatus = document.getElementById('photoStatus');
 const photoApply = document.getElementById('photoApply');
 
+const photoWarnings = document.getElementById('photoWarnings');
+const photoUndo = document.getElementById('photoUndo');
+const photoUndoStack = [];
+let photoRevision = 0;
+
+function resetPhotoEditor() {
+  photoRevision++;
+  photoAnalysis = photoSolution = photoSourceImage = photoSession = photoDrag = photoSelectedMarkerId = null;
+  photoUndoStack.length = 0;
+  photoUndo.disabled = photoApply.disabled = true;
+  photoWarnings.hidden = true;
+  document.getElementById('photoTargetSection').hidden = true;
+  document.getElementById('photoTargets').innerHTML = '';
+  document.querySelectorAll('[data-photo-nudge],.photo-tool').forEach(button => button.disabled = true);
+  photoPreviewCanvas.width = 760; photoPreviewCanvas.height = 380;
+}
+
 function closePhotoModal() {
-  photoModal.classList.add('hidden');
+  resetPhotoEditor();
+  photoInput.value = '';
+  if (activeDialog === 'photoModal') dismissDialog();
+}
+
+// Sessions are immutable; keep only their geometry, never duplicate the image.
+function photoSnapshot() {
+  return { session: photoSession, selection: photoSelectedMarkerId, warnings: photoAnalysis?.warnings };
+}
+function savePhotoEdit(previous) {
+  if (!previous.session || previous.session === photoSession) return;
+  if (photoUndoStack.length === 30) photoUndoStack.shift();
+  photoUndoStack.push(previous);
+}
+function undoPhotoEdit() {
+  if (photoDrag || !photoUndoStack.length) return;
+  const snapshot = photoUndoStack.pop();
+  photoSession = snapshot.session;
+  photoSelectedMarkerId = snapshot.selection;
+  photoAnalysis = { warnings: snapshot.warnings };
+  updatePhotoAfterEdit(true);
+}
+function editPhoto(next, selection = photoSelectedMarkerId, rebuild = true) {
+  if (!photoSession || photoDrag || next === photoSession) return;
+  const previous = photoSnapshot();
+  photoSession = next;
+  photoSelectedMarkerId = selection;
+  savePhotoEdit(previous);
+  updatePhotoAfterEdit(rebuild);
 }
 
 function requestTablePhoto() {
@@ -2459,44 +1899,83 @@ function fileToImageData(file) {
   });
 }
 
-function drawPhotoPreview() {
-  if (!photoAnalysis) return;
-  const { rectified, balls: detected } = photoAnalysis;
-  photoPreviewCanvas.width = rectified.width;
-  photoPreviewCanvas.height = rectified.height;
-  const pixels = photoPreviewCtx.createImageData(rectified.width, rectified.height);
-  pixels.data.set(rectified.data);
-  photoPreviewCtx.putImageData(pixels, 0, 0);
+function setPhotoEditMode(mode) {
+  photoEditMode = mode;
+  const ids = { corners: 'photoModeCorners', move: 'photoModeMove', add: 'photoModeAdd', delete: 'photoModeDelete', cue: 'photoModeCue' };
+  Object.entries(ids).forEach(([value, id]) => press(document.getElementById(id), value === mode));
+}
 
-  const px = x => x / TABLE_W * (rectified.width - 1);
-  const py = y => y / TABLE_H * (rectified.height - 1);
-  if (photoSolution) {
+function photoPointerPosition(event) {
+  const rect = photoPreviewCanvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * photoPreviewCanvas.width / Math.max(1, rect.width),
+    y: (event.clientY - rect.top) * photoPreviewCanvas.height / Math.max(1, rect.height),
+  };
+}
+
+function nearestPhotoMarker(point) {
+  if (!photoSession) return null;
+  const scale = photoPreviewCanvas.width / Math.max(1, photoPreviewCanvas.getBoundingClientRect().width);
+  const maxDistance = 19 * scale;
+  return photoSession.markers.reduce((best, marker) => {
+    const distance = Math.hypot(marker.sourceX - point.x, marker.sourceY - point.y);
+    return distance <= maxDistance && (!best || distance < best.distance) ? { marker, distance } : best;
+  }, null)?.marker || null;
+}
+
+function drawPhotoPreview() {
+  if (!photoSourceImage || !photoSession) return;
+  if (photoPreviewCanvas.width !== photoSourceImage.width) photoPreviewCanvas.width = photoSourceImage.width;
+  if (photoPreviewCanvas.height !== photoSourceImage.height) photoPreviewCanvas.height = photoSourceImage.height;
+  photoPreviewCtx.putImageData(photoSourceImage, 0, 0);
+
+  photoPreviewCtx.save();
+  photoPreviewCtx.strokeStyle = '#45d6a2';
+  photoPreviewCtx.fillStyle = 'rgba(69,214,162,.08)';
+  photoPreviewCtx.lineWidth = Math.max(2, photoSourceImage.width / 350);
+  photoPreviewCtx.beginPath();
+  photoSession.quad.forEach((point, index) => index ? photoPreviewCtx.lineTo(point.x, point.y) : photoPreviewCtx.moveTo(point.x, point.y));
+  photoPreviewCtx.closePath(); photoPreviewCtx.fill(); photoPreviewCtx.stroke();
+  photoSession.quad.forEach((point, index) => {
+    const radius = Math.max(9, photoSourceImage.width / 85);
+    photoPreviewCtx.beginPath(); photoPreviewCtx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    photoPreviewCtx.fillStyle = '#45d6a2'; photoPreviewCtx.fill();
+    photoPreviewCtx.fillStyle = '#08121a'; photoPreviewCtx.font = `bold ${Math.max(10, radius)}px sans-serif`;
+    photoPreviewCtx.textAlign = 'center'; photoPreviewCtx.textBaseline = 'middle'; photoPreviewCtx.fillText(String(index + 1), point.x, point.y);
+  });
+
+  if (photoSolution && !photoDrag) {
     const route = photoSolution.routes[0];
-    photoPreviewCtx.save();
     photoPreviewCtx.strokeStyle = '#ffe168';
-    photoPreviewCtx.lineWidth = Math.max(2, rectified.width / 280);
+    photoPreviewCtx.lineWidth = Math.max(2, photoSourceImage.width / 280);
     photoPreviewCtx.setLineDash([10, 7]);
     photoPreviewCtx.beginPath();
-    route.points.forEach((point, index) => index ? photoPreviewCtx.lineTo(px(point.x), py(point.y)) : photoPreviewCtx.moveTo(px(point.x), py(point.y)));
+    route.points.forEach((point, index) => {
+      const source = tableToImagePoint(point, photoSession.quad);
+      index ? photoPreviewCtx.lineTo(source.x, source.y) : photoPreviewCtx.moveTo(source.x, source.y);
+    });
     photoPreviewCtx.stroke();
+    photoPreviewCtx.setLineDash([]);
     photoPreviewCtx.strokeStyle = '#79f2c0';
     photoPreviewCtx.beginPath();
-    photoPreviewCtx.moveTo(px(photoSolution.target.x), py(photoSolution.target.y));
-    photoPreviewCtx.lineTo(px(photoSolution.pocket.x), py(photoSolution.pocket.y));
+    const targetSource = tableToImagePoint(photoSolution.target, photoSession.quad);
+    const pocketSource = tableToImagePoint(photoSolution.pocket, photoSession.quad);
+    photoPreviewCtx.moveTo(targetSource.x, targetSource.y);
+    photoPreviewCtx.lineTo(pocketSource.x, pocketSource.y);
     photoPreviewCtx.stroke();
-    photoPreviewCtx.restore();
   }
 
-  const objects = detected.filter(ball => ball.kind === 'object');
-  for (const ball of detected) {
-    const objectIndex = objects.indexOf(ball);
-    const isTarget = photoSolution?.target === ball || (!photoSolution && photoTargetIndex === objectIndex);
-    const x = px(ball.x), y = py(ball.y);
-    const r = Math.max(8, rectified.width * BALL_R / TABLE_W * 1.35);
+  const objects = photoSession.markers.filter(marker => marker.role === 'object');
+  for (const marker of photoSession.markers) {
+    const objectIndex = objects.indexOf(marker);
+    const isLegal = photoSession.legalTargetIds.includes(marker.id);
+    const isSelected = marker.id === photoSelectedMarkerId;
+    const x = marker.sourceX, y = marker.sourceY;
+    const r = Math.max(10, photoSourceImage.width / 75);
     photoPreviewCtx.beginPath();
     photoPreviewCtx.arc(x, y, r, 0, Math.PI * 2);
-    photoPreviewCtx.strokeStyle = ball.kind === 'cue' ? '#fff' : isTarget ? '#45d6a2' : '#ff758f';
-    photoPreviewCtx.lineWidth = isTarget ? 5 : 3;
+    photoPreviewCtx.strokeStyle = marker.offTable ? '#ffad4b' : marker.role === 'cue' ? '#fff' : isLegal ? '#45d6a2' : '#ff758f';
+    photoPreviewCtx.lineWidth = isSelected ? 7 : isLegal ? 5 : 3;
     photoPreviewCtx.stroke();
     photoPreviewCtx.fillStyle = 'rgba(5, 12, 20, .76)';
     photoPreviewCtx.beginPath();
@@ -2505,34 +1984,46 @@ function drawPhotoPreview() {
     photoPreviewCtx.fillStyle = '#fff';
     photoPreviewCtx.font = `bold ${Math.max(10, Math.round(r * .9))}px sans-serif`;
     photoPreviewCtx.textAlign = 'center'; photoPreviewCtx.textBaseline = 'middle';
-    photoPreviewCtx.fillText(ball.kind === 'cue' ? '母' : String(objectIndex + 1), x, y + .5);
+    photoPreviewCtx.fillText(marker.role === 'cue' ? '母' : String(objectIndex + 1), x, y + .5);
   }
+  photoPreviewCtx.restore();
 }
 
 function refreshPhotoSolution() {
-  if (!photoAnalysis) return;
-  const cue = photoAnalysis.balls.find(ball => ball.kind === 'cue');
-  const objects = photoAnalysis.balls.filter(ball => ball.kind === 'object');
-  const options = photoTargetIndex === null ? {} : { targetIndex: photoTargetIndex };
-  photoSolution = findBestPhotoRoute(cue, objects, cushionCount, options);
-  document.querySelectorAll('.photo-target-chip').forEach(chip => {
-    const value = chip.dataset.target === 'auto' ? null : Number(chip.dataset.target);
-    chip.classList.toggle('active', value === photoTargetIndex);
-  });
-  const confidence = Math.round(photoAnalysis.confidence * 100);
+  if (!photoSession) return;
+  const issue = photoLayoutIssue(photoSession);
+  const scene = buildPhotoScene(photoSession);
+  const legalIndexes = scene.allObjects.map((ball, index) => scene.legalTargets.some(target => target.id === ball.id) ? index : -1).filter(index => index >= 0);
+  const canApply = !issue && !!scene.cue && !!legalIndexes.length;
+  photoSolution = canApply ? findBestPhotoRoute(scene.cue, scene.allObjects, cushionCount, { targetIndexes: legalIndexes }) : null;
+  document.querySelectorAll('.photo-target-chip').forEach(chip => press(chip, photoSession.legalTargetIds.includes(chip.dataset.marker)));
+  document.querySelectorAll('.photo-tool').forEach(button => button.disabled = false);
+  document.querySelectorAll('[data-photo-nudge]').forEach(button => button.disabled = !photoSelectedMarkerId);
+  photoUndo.disabled = !photoUndoStack.length;
+  photoApply.disabled = !canApply;
+  photoApply.textContent = photoSolution ? '应用并计算' : '应用球位';
+  const warnings = photoAnalysis?.warnings?.join('；');
+  photoWarnings.textContent = warnings ? '原图识别提示：' + warnings : '';
+  photoWarnings.hidden = !warnings;
   const pocketNames = ['左上角袋', '右上角袋', '上中袋', '左下角袋', '右下角袋', '下中袋'];
-  if (!cue || !objects.length) {
-    photoStatus.className = 'photo-status error';
-    photoStatus.textContent = photoAnalysis.warnings.join('；') || '没有识别到足够的球，请重新拍摄。';
-    photoApply.disabled = true;
+  photoStatus.className = 'photo-status';
+  if (issue) {
+    photoStatus.className += ' error';
+    photoStatus.textContent = issue;
+  } else if (!scene.cue) {
+    photoStatus.textContent = !photoSession.markers.length
+      ? '拖动四角到台呢边界，按四角重识别，或用「补球」手动标记球心。'
+      : '点「指定母球」，再点照片中的白球。';
+  } else if (!scene.allObjects.length) {
+    photoStatus.textContent = '已标记母球，请点「补球」标记其余球心。';
+  } else if (!scene.legalTargets.length) {
+    photoStatus.textContent = '已标记母球和 ' + scene.allObjects.length + ' 个其他球。请在下方选择所有合法目标。';
   } else if (photoSolution) {
-    photoStatus.className = 'photo-status success';
-    photoStatus.textContent = `识别到母球和 ${objects.length} 个目标候选 · 可信度 ${confidence}% · 已找到${cushionCount}星路线，目标球 ${photoSolution.targetIndex + 1} → ${pocketNames[photoSolution.pocketIndex]}`;
-    photoApply.disabled = false;
+    photoStatus.className += ' success';
+    const targetNumber = scene.allObjects.findIndex(ball => ball.id === photoSolution.target.id) + 1;
+    photoStatus.textContent = `从 ${scene.legalTargets.length} 个合法目标中选出 ${cushionCount} 星参考：球 ${targetNumber} → ${pocketNames[photoSolution.pocketIndex]}。应用后请模拟验证。`;
   } else {
-    photoStatus.className = 'photo-status';
-    photoStatus.textContent = `识别到母球和 ${objects.length} 个目标候选 · 当前球位没有可行的${cushionCount}星路线；仍可应用球位后拖动修正。`;
-    photoApply.disabled = false;
+    photoStatus.textContent = `已选 ${scene.legalTargets.length} 个合法目标，暂无可行的 ${cushionCount} 星路线。可以应用球位，再手动选袋调整。`;
   }
   drawPhotoPreview();
 }
@@ -2540,55 +2031,87 @@ function refreshPhotoSolution() {
 function buildPhotoTargetChoices() {
   const section = document.getElementById('photoTargetSection');
   const container = document.getElementById('photoTargets');
-  const objects = photoAnalysis?.balls.filter(ball => ball.kind === 'object') || [];
+  const objects = photoSession?.markers.filter(marker => marker.role === 'object') || [];
   section.hidden = objects.length === 0;
-  container.innerHTML = [
-    '<button class="photo-target-chip active" data-target="auto">✨ 自动最佳</button>',
-    ...objects.map((ball, i) => `<button class="photo-target-chip" data-target="${i}"><span class="photo-target-dot" style="background:${ball.color}"></span>球 ${i + 1}</button>`),
-  ].join('');
+  container.innerHTML = objects.map((marker, i) => `<button class="photo-target-chip${photoSession.legalTargetIds.includes(marker.id) ? ' active' : ''}" data-marker="${marker.id}"><span class="photo-target-dot" style="background:${marker.color}"></span>球 ${i + 1}</button>`).join('');
   container.querySelectorAll('.photo-target-chip').forEach(chip => chip.addEventListener('click', () => {
-    photoTargetIndex = chip.dataset.target === 'auto' ? null : Number(chip.dataset.target);
-    refreshPhotoSolution();
+    editPhoto(toggleLegalTarget(photoSession, chip.dataset.marker), photoSelectedMarkerId, false);
   }));
 }
 
-async function analyzePhotoFile(file) {
-  photoModal.classList.remove('hidden');
-  photoLoading.hidden = false;
-  photoStatus.className = 'photo-status';
-  photoStatus.textContent = '正在识别台面四角、校正透视并定位球心…';
-  photoApply.disabled = true;
-  document.getElementById('photoTargetSection').hidden = true;
-  photoPreviewCtx.clearRect(0, 0, photoPreviewCanvas.width, photoPreviewCanvas.height);
+function updatePhotoAfterEdit(rebuildChoices = false) {
+  if (rebuildChoices) buildPhotoTargetChoices();
+  refreshPhotoSolution();
+}
+
+function redetectPhotoBalls() {
+  if (!photoSourceImage || !photoSession || photoDrag) return;
   try {
-    const imageData = await fileToImageData(file);
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    photoAnalysis = analyzeTablePhoto(imageData);
-    photoTargetIndex = null;
-    buildPhotoTargetChoices();
-    refreshPhotoSolution();
+    photoLoading.hidden = false;
+    const rectified = rectifyTableImage(photoSourceImage, photoSession.quad, 760, 380);
+    const detected = detectBallsOnTable(rectified);
+    const previous = photoSnapshot();
+    photoSession = createPhotoSession(photoSourceImage, { quad: photoSession.quad, balls: detected });
+    photoAnalysis = { warnings: detected.length ? [] : ['未识别到球心，请手动补球或撤销重识别。'] };
+    photoSelectedMarkerId = null;
+    savePhotoEdit(previous);
+    setPhotoEditMode(detected.length ? 'move' : 'add');
+    updatePhotoAfterEdit(true);
   } catch (error) {
-    photoAnalysis = null; photoSolution = null;
     photoStatus.className = 'photo-status error';
-    photoStatus.textContent = error?.message || '照片识别失败，请换一个角度重拍。';
+    photoStatus.textContent = error?.message || '按当前四角重新识别失败，请继续调整四角。';
   } finally {
     photoLoading.hidden = true;
   }
 }
 
+async function analyzePhotoFile(file) {
+  resetPhotoEditor();
+  const revision = photoRevision;
+  showDialog('photoModal', 'photoClose');
+  photoLoading.hidden = false;
+  photoStatus.className = 'photo-status';
+  photoStatus.textContent = '正在识别台面四角、校正透视并定位球心…';
+  try {
+    const imageData = await fileToImageData(file);
+    if (revision !== photoRevision) return;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    if (revision !== photoRevision) return;
+    photoSourceImage = imageData;
+    try {
+      const analysis = analyzeTablePhoto(imageData);
+      photoSession = createPhotoSession(imageData, analysis);
+      photoAnalysis = { warnings: analysis.warnings, requiresCalibration: analysis.requiresCalibration };
+    } catch {
+      // A valid photo is still useful even when the cloth detector cannot find a table.
+      photoSession = createManualPhotoSession(imageData);
+      photoAnalysis = { requiresCalibration: true, warnings: ['未自动识别台面，请调整四角并重新识别或手动补球。'] };
+    }
+    setPhotoEditMode(photoAnalysis.requiresCalibration ? 'corners' : 'move');
+    updatePhotoAfterEdit(true);
+  } catch (error) {
+    if (revision !== photoRevision) return;
+    resetPhotoEditor();
+    photoLoading.hidden = true;
+    photoStatus.className = 'photo-status error';
+    photoStatus.textContent = error?.message || '照片识别失败，请换一张图片。';
+  } finally {
+    if (revision === photoRevision) photoLoading.hidden = true;
+  }
+}
+
 function applyPhotoLayout() {
-  if (!photoAnalysis) return;
-  const cue = photoAnalysis.balls.find(ball => ball.kind === 'cue');
-  const objects = photoAnalysis.balls.filter(ball => ball.kind === 'object');
-  if (!cue || !objects.length) return;
-  const selectedTarget = photoSolution?.target || objects[photoTargetIndex ?? 0];
+  if (!photoSession || photoDrag || photoLayoutIssue(photoSession)) return;
+  const scene = buildPhotoScene(photoSession);
+  if (!scene.cue || !scene.allObjects.length || !scene.legalTargets.length) return;
+  const selectedTarget = photoSolution?.target || scene.legalTargets[0];
   pushUndo();
   const clamp = (value, limit) => Math.max(BALL_R, Math.min(limit - BALL_R, value));
   balls = [
-    { x: clamp(cue.x, TABLE_W), y: clamp(cue.y, TABLE_H), type: 'cue' },
-    ...objects.map(ball => ({
+    { x: clamp(scene.cue.x, TABLE_W), y: clamp(scene.cue.y, TABLE_H), type: 'cue' },
+    ...scene.allObjects.map(ball => ({
       x: clamp(ball.x, TABLE_W), y: clamp(ball.y, TABLE_H),
-      type: ball === selectedTarget ? 'target' : 'obstacle',
+      type: ball.id === selectedTarget.id ? 'target' : 'obstacle',
     })),
   ];
   pocketTarget = photoSolution ? { ...photoSolution.pocket } : null;
@@ -2598,98 +2121,303 @@ function applyPhotoLayout() {
     hasCalculated = true;
   }
   selectedRouteIndex = 0;
-  selectPlacementType('obstacle');
-  updateInfo();
+  selectPlacementType(pocketTarget ? 'obstacle' : 'pocket');
   closePhotoModal();
 }
 
+photoPreviewCanvas.addEventListener('pointerdown', event => {
+  if (!photoSession || photoDrag || event.isPrimary === false || event.button !== 0) return;
+  const point = photoPointerPosition(event);
+  const previous = photoSnapshot();
+  if (photoEditMode === 'corners') {
+    const nearestIndex = photoSession.quad.reduce((best, corner, index) => Math.hypot(corner.x - point.x, corner.y - point.y) < Math.hypot(photoSession.quad[best].x - point.x, photoSession.quad[best].y - point.y) ? index : best, 0);
+    photoDrag = { type: 'corner', index: nearestIndex };
+  } else {
+    const marker = nearestPhotoMarker(point);
+    if (photoEditMode === 'add') {
+      const next = addPhotoMarker(photoSession, point);
+      if (next === photoSession) {
+        photoStatus.className = 'photo-status error';
+        photoStatus.textContent = '请在台面内补球，最多 16 颗。';
+      } else editPhoto(next, next.markers.at(-1).id);
+      return;
+    }
+    if (!marker) return;
+    if (photoEditMode === 'delete') { editPhoto(removePhotoMarker(photoSession, marker.id), null); return; }
+    if (photoEditMode === 'cue') { editPhoto(setCueMarker(photoSession, marker.id), marker.id); return; }
+    photoSelectedMarkerId = marker.id;
+    photoDrag = { type: 'marker', id: marker.id };
+  }
+  Object.assign(photoDrag, { pointerId: event.pointerId, previous });
+  photoUndo.disabled = photoApply.disabled = true;
+  photoPreviewCanvas.setPointerCapture?.(event.pointerId);
+  drawPhotoPreview();
+});
+
+photoPreviewCanvas.addEventListener('pointermove', event => {
+  if (!photoDrag || !photoSession || event.pointerId !== photoDrag.pointerId) return;
+  const point = photoPointerPosition(event);
+  photoSession = photoDrag.type === 'corner' ? movePhotoCorner(photoSession, photoDrag.index, point) : movePhotoMarker(photoSession, photoDrag.id, point);
+  drawPhotoPreview();
+});
+
+function finishPhotoDrag(event) {
+  if (!photoDrag || photoDrag.pointerId !== event.pointerId) return;
+  const { previous } = photoDrag;
+  photoDrag = null;
+  if (event.type === 'pointerup') savePhotoEdit(previous);
+  else {
+    photoSession = previous.session;
+    photoSelectedMarkerId = previous.selection;
+  }
+  updatePhotoAfterEdit();
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  photoPreviewCanvas.addEventListener(type, finishPhotoDrag);
+}
+
 // ==================== UI HANDLERS ====================
+// Browsers can throw on *reading* localStorage, not just on setItem/getItem.
+let sceneStorage;
+try { sceneStorage = window.localStorage; } catch { /* memory-only session */ }
+let lastSavedScene = '';
+function persistCurrentScene() {
+  if (!scenePersistenceReady || !sceneStorage || tableGesture || aimModalOpen) return;
+  const scene = { balls, pocketTarget, cushionCount, cueSpeed, cueHeight, cueSpin, cueFaceHitX, cueFaceHitY };
+  const serialized = JSON.stringify(scene);
+  if (lastSavedScene !== serialized && saveScene(sceneStorage, scene)) lastSavedScene = serialized;
+}
+function restoreSavedScene() {
+  const saved = sceneStorage ? loadScene(sceneStorage) : null;
+  if (saved) {
+    ({ balls, pocketTarget, cushionCount, cueSpeed, cueHeight, cueSpin } = saved);
+    if (saved.cueFaceHitX != null) ({ cueFaceHitX, cueFaceHitY } = saved);
+    else syncFaceFromCue();
+  }
+  scenePersistenceReady = true;
+  syncAllCueControls();
+}
+const railNames = { top: '上', bottom: '下', left: '左', right: '右' };
+const sequenceName = route => route.sequence.map(name => railNames[name] || name).join(' → ');
 function updateInfo() {
   const info = document.getElementById('routeInfo');
   const cue = balls.find(b => b.type === 'cue');
   const target = balls.find(b => b.type === 'target');
-  const obstacles = balls.filter(b => b.type === 'obstacle');
-
-  let msg = '';
-  if (!cue) msg = '👆 点击桌面放置母球（白色）';
-  else if (!target) msg = '👆 点击桌面放置目标球（蓝色）';
-  else if (!pocketTarget) msg = '👆 切换至袋口模式，点击目标袋口';
-  else if (hasCalculated && calculatedRoutes.length === 0) {
-    msg = `❌ 未找到符合条件的${cushionCount}星解球路线，请调整球位或颗星数`;
-  } else if (calculatedRoutes.length) {
-    const route = calculatedRoutes[selectedRouteIndex] || calculatedRoutes[0];
-    const names = { top: '上', bottom: '下', left: '左', right: '右' };
-    const seqStr = route.sequence.map(s => names[s] || s).join('→');
-    const distStr = (route.totalDist / 1000).toFixed(2);
-    msg = `路线 ${selectedRouteIndex + 1}/${calculatedRoutes.length} · ${seqStr} · 约 ${distStr} m`;
-  } else {
-    msg = `就绪 · ${obstacles.length ? obstacles.length + '个障碍 ' : ''}${cushionCount}星解球`;
-  }
-
-  const setupReady = !!cue && !!target && !!pocketTarget;
-  const calcButton = document.getElementById('btnCalc');
-  const simButton = document.getElementById('btnSim');
-  calcButton.disabled = !setupReady;
-  simButton.disabled = !setupReady;
-  calcButton.title = setupReady ? '寻找可行解球路线' : '请先放置母球、目标球并选择袋口';
-  simButton.title = setupReady ? '用当前速度和杆法验证路线' : '请先完成摆球';
-
+  const obstacleCount = balls.filter(b => b.type === 'obstacle').length;
+  const ready = !!cue && !!target && !!pocketTarget;
+  const route = customRoute || calculatedRoutes[selectedRouteIndex];
+  const noSolution = hasCalculated && !calculatedRoutes.length;
+  let msg;
+  if (simRunning) msg = '模拟中 · ' + cueSpeed + ' m/s · 等待球停稳';
+  else if (simResult) msg = '模拟结果：' + simulationResultLabel(simResult) + ' · ' + cueSpeed + ' m/s';
+  else if (!cue) msg = '在台面上放置白色母球，或载入示例球局';
+  else if (!target) msg = '点选目标球位置 · 拖动可调整，长按可删除';
+  else if (!pocketTarget) msg = selectedType === 'pocket' ? '点选六个袋口之一，指定进球位置' : '可继续摆球，再切换「袋口」选定目标袋';
+  else if (noSolution) msg = '没有可行的' + cushionCount + '星路线，请换个袋口或碰库次数。';
+  else if (customRoute) {
+    const reasons = { obstacle: '先碰障碍球', 'target-blocked': '目标球受阻', opening: '母球朝向袋口',
+      limit: '未碰目标球', rail: customRoute.hitTarget ? '目标球将碰库' : '未碰目标球', mouth: '目标球朝向袋口' };
+    msg = '手动瞄准 · ' + (reasons[route.stoppedBy] || '请模拟验证') + ' · 点击首个瞄准点复位';
+  } else if (route) {
+    msg = '路线 ' + (selectedRouteIndex + 1) + '/' + calculatedRoutes.length + ' · ' + sequenceName(route) +
+      ' · ' + (route.totalDist / 1000).toFixed(2) + ' m';
+  } else msg = '球局就绪 · ' + obstacleCount + ' 颗障碍球 · ' + cushionCount + ' 星';
   info.textContent = msg;
-
-  if (hasCalculated && calculatedRoutes.length === 0) {
-    info.style.color = '#f08080';
-  } else {
-    info.style.color = '#aaa';
-  }
-
+  info.className = 'route-info' + (noSolution || (simResult && !simResult.success) ? ' error' : simResult?.success ? ' success' : '');
+  const calc = document.getElementById('btnCalc'), sim = document.getElementById('btnSim');
+  calc.disabled = !ready;
+  sim.disabled = !simRunning && (!ready || noSolution);
+  calc.title = ready ? '寻找可行解球路线' : '请先放置母球、目标球并选择袋口';
+  sim.title = simRunning ? '停止模拟' : noSolution ? '当前无可模拟路线' : ready ? '用当前速度和杆法验证路线' : '请先完成摆球';
+  sim.textContent = simRunning ? '停止模拟' : simResult ? '再次模拟' : '模拟验证';
+  sim.dataset.running = String(simRunning);
+  const details = document.getElementById('routeDetails');
+  details.hidden = !route;
+  if (!route) details.open = false;
+  const first = route?.aimPoint || route?.cushionPoints?.[0];
+  const side = calculatedRoutes[selectedRouteIndex]?.sequence?.[0];
+  const horizontal = side === 'top' || side === 'bottom';
+  const reference = first && side ? '首库：' + railNames[side] + '库距' + (horizontal ? '左' : '上') +
+    '端 ' + Math.round(horizontal ? first.x : first.y) + ' mm' : '';
+  document.getElementById('routeSummary').textContent = reference ? reference + ' · 查看说明' : '查看路线说明';
+  document.getElementById('routeAdvice').textContent = route
+    ? [route.simulationAssessment, customRoute ? '调整后的路径仅显示首次接触及目标球方向，按原路线碰库顺序验证。'
+        : route.explanation, '几何参考不等于实际进球率。可拖动首个碰库点微调。'].filter(Boolean).join(' ')
+    : '';
+  document.querySelectorAll('.cushion-btn').forEach(button => press(button, Number(button.dataset.n) === cushionCount));
+  updateUndoButton();
   updateRouteSelector();
+  persistCurrentScene();
+  needsPaint = true;
 }
 
+let chipRoutes = null;
 function updateRouteSelector() {
   const container = document.getElementById('routeSelector');
-  if (!calculatedRoutes.length) {
-    container.classList.add('hidden');
-    container.innerHTML = '';
-    return;
+  container.classList.toggle('hidden', !calculatedRoutes.length);
+  // Changing selection should not destroy keyboard focus or the strip's scroll position.
+  if (chipRoutes !== calculatedRoutes) {
+    chipRoutes = calculatedRoutes;
+    container.innerHTML = calculatedRoutes.map((route, i) => {
+      const tolerance = route.metrics?.tolerance;
+      const label = tolerance ? '扰动 ' + tolerance.kept + '/' + tolerance.total : (route.totalDist / 1000).toFixed(2) + ' m';
+      return '<button class="route-chip" data-route="' + i + '"><span class="dot" style="background:' +
+        ROUTE_COLORS[i % ROUTE_COLORS.length] + '"></span>' + (i + 1) + ' · ' + sequenceName(route) +
+        '<span class="dist">' + label + '</span></button>';
+    }).join('');
+    container.querySelectorAll('.route-chip').forEach(chip =>
+      chip.addEventListener('click', () => chooseRoute(Number(chip.dataset.route))));
   }
-  container.classList.remove('hidden');
-
-  const colors = ['#FFD700', '#FF6B6B', '#4ECDC4', '#FF8C42', '#A78BFA'];
-
-  container.innerHTML = calculatedRoutes.map((route, i) => {
-    const color = colors[i % colors.length];
-    const seqStr = route.sequence.map(s => {
-      const names = { top: '上', bottom: '下', left: '左', right: '右' };
-      return names[s] || s;
-    }).join('→');
-    const distStr = (route.totalDist / 100).toFixed(0) + 'dm';
-    const selected = i === selectedRouteIndex ? ' selected' : '';
-    return `<button class="route-chip${selected}" data-route="${i}">
-      <span class="dot" style="background:${color}"></span>
-      ${seqStr}
-      <span class="dist">${distStr}</span>
-    </button>`;
-  }).join('');
-
-  // Click handler for route chips
   container.querySelectorAll('.route-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      selectedRouteIndex = parseInt(chip.dataset.route);
-      customRoute = null;
-      updateInfo();
-    });
+    const selected = Number(chip.dataset.route) === selectedRouteIndex;
+    const changed = chip.getAttribute('aria-pressed') !== String(selected);
+    chip.classList.toggle('selected', selected);
+    chip.setAttribute('aria-pressed', String(selected));
+    if (selected && changed) {
+      const edge = chip.getBoundingClientRect(), strip = container.getBoundingClientRect();
+      if (edge.left < strip.left || edge.right > strip.right) {
+        container.scrollLeft += (edge.left + edge.right - strip.left - strip.right) / 2;
+      }
+    }
   });
 }
-
 function selectPlacementType(type) {
-  document.querySelectorAll('[data-type]').forEach(b => {
-    const active = b.dataset.type === type;
-    b.classList.toggle('active', active);
-    b.setAttribute('aria-pressed', String(active));
-  });
+  document.querySelectorAll('[data-type]').forEach(b => press(b, b.dataset.type === type));
   selectedType = type;
   updateInfo();
 }
+// Dialogs use a single modal focus boundary. Cancel never commits pending settings.
+let activeDialog = null, previousFocus = null;
+function showDialog(id, focusId) {
+  if (activeDialog !== id) previousFocus = document.activeElement;
+  activeDialog = id;
+  document.getElementById('workbench').inert = true;
+  const dialog = document.getElementById(id);
+  dialog.classList.remove('hidden');
+  const content = dialog.querySelector?.('.modal-content');
+  if (content) content.scrollTop = 0;
+  document.getElementById(focusId).focus({ preventScroll: true });
+}
+function dismissDialog() {
+  if (!activeDialog) return;
+  document.getElementById(activeDialog).classList.add('hidden');
+  document.getElementById('workbench').inert = false;
+  activeDialog = null;
+  previousFocus?.focus?.({ preventScroll: true });
+  previousFocus = null;
+}
+document.addEventListener('keydown', event => {
+  if (event.isComposing) return;
+  if (activeDialog) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (activeDialog === 'aimModal') closeAimModal();
+      else if (activeDialog === 'photoModal') closePhotoModal();
+      else dismissDialog();
+    } else if (event.key === 'Tab') {
+      const dialog = document.getElementById(activeDialog);
+      const controls = [...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
+        .filter(item => item.getClientRects().length > 0);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    } else if (activeDialog === 'photoModal' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      undoPhotoEdit();
+    }
+    return;
+  }
+  if (event.key === 'Escape' && tableGesture) { finishTableGesture(null, true); return; }
+  if (event.key === 'Escape' && simRunning) { stopSimulation(); updateInfo(); return; }
+  if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.target?.isContentEditable) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  event.preventDefault();
+  if (key === 'y' || event.shiftKey) redo();
+  else undo();
+});
+
+const precisionBall = document.getElementById('precisionBall');
+const precisionPocket = document.getElementById('precisionPocket');
+const precisionX = document.getElementById('precisionX'), precisionY = document.getElementById('precisionY');
+const precisionError = document.getElementById('precisionError');
+function loadPrecisionBall() {
+  const current = balls[precisionBall.value];
+  precisionX.value = current ? +current.x.toFixed(4) : '';
+  precisionY.value = current ? +current.y.toFixed(4) : '';
+  document.getElementById('precisionRemove').disabled = !current;
+  precisionError.textContent = '';
+}
+function openPrecision() {
+  const options = [];
+  let obstacleIndex = 0;
+  balls.forEach((ball, index) => {
+    const label = ball.type === 'cue' ? '母球' : ball.type === 'target' ? '目标球' : '障碍球 ' + (++obstacleIndex);
+    options.push('<option value="' + index + '">' + label + ' · ' + Math.round(ball.x) + ', ' + Math.round(ball.y) + '</option>');
+  });
+  if (balls.length < 16) {
+    if (!balls.some(b => b.type === 'cue')) options.push('<option value="cue">新增母球</option>');
+    if (!balls.some(b => b.type === 'target')) options.push('<option value="target">新增目标球</option>');
+    options.push('<option value="obstacle">新增障碍球</option>');
+  }
+  precisionBall.innerHTML = options.join('');
+  if (balls.length < 16 && ['cue','target'].includes(nextPlacement())) precisionBall.value = nextPlacement();
+  const pocketIndex = POCKET_POSITIONS.findIndex(p => p.x === pocketTarget?.x && p.y === pocketTarget?.y);
+  precisionPocket.value = pocketIndex < 0 ? '' : String(pocketIndex);
+  loadPrecisionBall();
+  showDialog('precisionModal', 'precisionBall');
+}
+function applyPrecision(event) {
+  event.preventDefault();
+  const x = precisionX.valueAsNumber, y = precisionY.valueAsNumber;
+  const index = Number(precisionBall.value);
+  if (!isInsideTable(x, y)) {
+    precisionError.textContent = '球心超出台面：X 为 28.575–2511.425，Y 为 28.575–1241.425 mm。';
+    return;
+  }
+  if (overlapsAnyBall(x, y, index)) {
+    precisionError.textContent = '此处会与另一颗球重叠，球心间距至少 57.15 mm。';
+    return;
+  }
+  if (!balls[index] && (balls.length >= 16 || !['cue','target','obstacle'].includes(precisionBall.value))) return;
+  pushUndo();
+  if (balls[index]) balls[index] = { ...balls[index], x, y };
+  else balls.push({ type: precisionBall.value, x, y });
+  const p = POCKET_POSITIONS[precisionPocket.value];
+  pocketTarget = p ? { x: p.x, y: p.y } : null;
+  invalidateLayout();
+  selectPlacementType(nextPlacement());
+  dismissDialog();
+}
+precisionBall.addEventListener('change', loadPrecisionBall);
+document.getElementById('btnPrecision').addEventListener('click', openPrecision);
+document.getElementById('precisionForm').addEventListener('submit', applyPrecision);
+document.getElementById('precisionRemove').addEventListener('click', () => {
+  if (!balls[precisionBall.value]) return;
+  pushUndo();
+  balls.splice(Number(precisionBall.value), 1);
+  invalidateLayout();
+  selectPlacementType(nextPlacement());
+  dismissDialog();
+});
+for (const id of ['precisionCancel', 'precisionClose']) document.getElementById(id).addEventListener('click', dismissDialog);
+document.getElementById('precisionModal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) dismissDialog();
+});
+function loadDemo() {
+  pushUndo();
+  invalidateLayout();
+  balls = [
+    { type: 'cue', x: 940, y: 660 }, { type: 'target', x: 1900, y: 750 },
+    { type: 'obstacle', x: 1130, y: 560 }, { type: 'obstacle', x: 1320, y: 960 },
+  ];
+  pocketTarget = { x: TABLE_W, y: TABLE_H };
+  cushionCount = 2;
+  calculatedRoutes = calculateKickRoutes();
+  hasCalculated = true;
+  selectPlacementType('obstacle');
+}
+document.getElementById('btnDemo').addEventListener('click', loadDemo);
 
 // Photo capture and recognition
 document.getElementById('btnPhoto').addEventListener('click', requestTablePhoto);
@@ -2703,6 +2431,18 @@ photoInput.addEventListener('change', () => {
   if (file) analyzePhotoFile(file);
 });
 photoApply.addEventListener('click', applyPhotoLayout);
+photoUndo.addEventListener('click', undoPhotoEdit);
+for (const [id, mode] of Object.entries({ photoModeCorners: 'corners', photoModeMove: 'move', photoModeAdd: 'add', photoModeDelete: 'delete', photoModeCue: 'cue' })) {
+  document.getElementById(id).addEventListener('click', () => setPhotoEditMode(mode));
+}
+document.getElementById('photoRedetect').addEventListener('click', redetectPhotoBalls);
+document.querySelectorAll('[data-photo-nudge]').forEach(button => button.addEventListener('click', () => {
+  if (!photoSession || !photoSelectedMarkerId) return;
+  const marker = photoSession.markers.find(item => item.id === photoSelectedMarkerId);
+  if (!marker) return;
+  const [dx, dy] = button.dataset.photoNudge.split(',').map(Number);
+  editPhoto(movePhotoMarker(photoSession, marker.id, { x: marker.sourceX + dx, y: marker.sourceY + dy }), marker.id, false);
+}));
 
 // Ball type buttons
 document.querySelectorAll('[data-type]').forEach(btn => {
@@ -2711,144 +2451,95 @@ document.querySelectorAll('[data-type]').forEach(btn => {
   });
 });
 
-// Cushion count buttons
-document.querySelectorAll('.cushion-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.cushion-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    cushionCount = parseInt(btn.dataset.n);
-    invalidateLayout();
-    updateInfo();
-  });
-});
-
-// Calculate button
-document.getElementById('btnCalc').addEventListener('click', () => {
-  if (simRunning) stopSimulation(null);
-  physicsTrails = [];
-  simResult = null;
-  customRoute = null;
+document.querySelectorAll('.cushion-btn').forEach(btn => btn.addEventListener('click', () => {
+  const next = Number(btn.dataset.n);
+  if (next === cushionCount) return;
+  pushUndo();
+  cushionCount = next;
+  invalidateLayout();
+  updateInfo();
+}));
+function calculateCurrent() {
+  invalidateLayout();
   calculatedRoutes = calculateKickRoutes();
   hasCalculated = true;
   updateInfo();
-});
-
-// Simulate button - opens aiming modal
+  return calculatedRoutes;
+}
+document.getElementById('btnCalc').addEventListener('click', calculateCurrent);
 document.getElementById('btnSim').addEventListener('click', () => {
-  if (simRunning) {
-    stopSimulation();
-    document.getElementById('btnSim').textContent = '模拟验证';
-    return;
-  }
-  openAimModal();
+  if (simRunning) { stopSimulation(); updateInfo(); }
+  else openAimModal();
 });
-
-// Undo button
 document.getElementById('btnUndo').addEventListener('click', undo);
-
-// Clear button
-document.getElementById('btnClear').addEventListener('click', () => {
+document.getElementById('btnRedo').addEventListener('click', redo);
+function clearTable() {
+  if (!balls.length && !pocketTarget) return;
   pushUndo();
-  stopSimulation();
   balls = [];
   pocketTarget = null;
   invalidateLayout();
-  document.getElementById('btnSim').textContent = '模拟验证';
-  updateInfo();
-});
+  selectPlacementType('cue');
+}
+document.getElementById('btnClear').addEventListener('click', clearTable);
 
-// Speed slider
-const speedSlider = document.getElementById('speedSlider');
-const speedVal = document.getElementById('speedVal');
-speedSlider.addEventListener('input', () => {
-  cueSpeed = parseFloat(speedSlider.value);
-  speedVal.textContent = cueSpeed;
-});
-
-// Cue height buttons
-document.querySelectorAll('[data-height]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-height]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    cueHeight = btn.dataset.height;
-    syncFaceFromCue();
-    syncAllCueControls();
-  });
-});
-
-// Cue spin buttons
-document.querySelectorAll('[data-spin]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-spin]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    cueSpin = btn.dataset.spin;
-    syncFaceFromCue();
-    syncAllCueControls();
-  });
-});
-
-// ==================== AIMING MODAL WIRING ====================
-setupCueFaceCanvas();
-
-document.getElementById('modalClose').addEventListener('click', closeAimModal);
-document.getElementById('modalCancel').addEventListener('click', closeAimModal);
-
-// Close modal on outside click
-document.getElementById('aimModal').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) closeAimModal();
-});
-
-document.getElementById('modalStartSim').addEventListener('click', () => {
-  closeAimModal();
-  if (!calculatedRoutes.length) return;
+function shotSettingsChanged() {
+  // A previous shot is not evidence for the new spin, speed or tip position.
+  stopSimulation();
   physicsTrails = [];
-  runSimulationWithAdjustment(calculatedRoutes[selectedRouteIndex]);
-});
-
-// Modal speed slider
-document.getElementById('modalSpeedSlider').addEventListener('input', (e) => {
-  cueSpeed = parseFloat(e.target.value);
-  document.getElementById('modalSpeedVal').textContent = cueSpeed + ' m/s';
-  document.getElementById('speedSlider').value = cueSpeed;
-  document.getElementById('speedVal').textContent = cueSpeed;
-});
-
-// Modal cue height buttons
-document.querySelectorAll('.modal-height-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    cueHeight = btn.dataset.height;
-    syncFaceFromCue();
+  for (const route of calculatedRoutes) delete route.simulationAssessment;
+  if (customRoute) delete customRoute.simulationAssessment;
+  updateInfo();
+}
+for (const id of ['speedSlider','modalSpeedSlider']) {
+  document.getElementById(id).addEventListener('input', event => {
+    cueSpeed = Number(event.target.value);
     syncAllCueControls();
-    drawCueFaceCanvas();
+    if (!aimModalOpen) shotSettingsChanged();
   });
+}
+document.querySelectorAll('[data-height], [data-spin]').forEach(btn => btn.addEventListener('click', () => {
+  if (btn.dataset.height) cueHeight = btn.dataset.height;
+  if (btn.dataset.spin) cueSpin = btn.dataset.spin;
+  syncFaceFromCue();
+  syncAllCueControls();
+  if (aimModalOpen) drawCueFaceCanvas();
+  else shotSettingsChanged();
+}));
+setupCueFaceCanvas();
+document.getElementById('modalClose').addEventListener('click', () => closeAimModal());
+document.getElementById('modalCancel').addEventListener('click', () => closeAimModal());
+document.getElementById('aimModal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeAimModal();
+});
+document.getElementById('modalStartSim').addEventListener('click', () => {
+  closeAimModal(true);
+  if (calculatedRoutes.length) runSimulationWithAdjustment(calculatedRoutes[selectedRouteIndex]);
 });
 
-// Modal spin buttons
-document.querySelectorAll('.modal-spin-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    cueSpin = btn.dataset.spin;
-    syncFaceFromCue();
-    syncAllCueControls();
-    drawCueFaceCanvas();
-  });
-});
-
-// Initial draw
-updateInfo();
-selectPlacementType(selectedType);
+restoreSavedScene();
+selectPlacementType(nextPlacement());
 requestAnimationFrame(loop);
 
 // Debug hook (only exposed when URL has ?debug=1)
 if (new URLSearchParams(window.location.search).has('debug')) {
   window.__app = {
+    toCanvas, toLogical,
     get balls() { return balls; },
     get pocketTarget() { return pocketTarget; },
     get calculatedRoutes() { return calculatedRoutes; },
     get cushionCount() { return cushionCount; },
     get simRunning() { return simRunning; },
     get simBodies() { return simPhysicsBodies ? simPhysicsBodies.map(pb => ({ type: pb.type, x: pb.x, y: pb.y, vx: pb.vx, vy: pb.vy, omega: pb.omega, sideOmega: pb.sideOmega, pocketed: pb.pocketed })) : null; },
-    calculate: () => { calculatedRoutes = calculateKickRoutes(); updateInfo(); return calculatedRoutes; },
+    calculate: calculateCurrent,
   };
+}
+</script>
+<script>
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }, { once: true });
 }
 </script>
 </body>

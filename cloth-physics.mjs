@@ -31,11 +31,25 @@
  *   rather than a point-contact Coulomb force that would create new slip.
  * @returns {typeof ball}
  */
-export function applyClothFriction(ball, dt, {
+export function applyClothFriction(ball, dt, options) {
+  return integrateCloth(ball, dt, options, false);
+}
+
+/**
+ * Advance position as well as velocity. Within each sliding or rolling phase
+ * acceleration is constant, so the trapezoid of the velocities is exact.
+ * Integrate only until rest, even if a step straddles both transitions.
+ * Same options and conventions as applyClothFriction, plus x/y in mm.
+ */
+export function advanceClothMotion(ball, dt, options) {
+  return integrateCloth(ball, dt, options, true);
+}
+
+function integrateCloth(ball, dt, {
   gravity = 9810,
   slideFriction = 0.2,
   rollFriction = 0.01,
-} = {}) {
+} = {}, move) {
   if (dt <= 0) return ball;
 
   const { r } = ball;
@@ -44,15 +58,24 @@ export function applyClothFriction(ball, dt, {
   const slipSpeed = Math.hypot(ux, uy);
   let rollingTime = dt;
 
-  if (slipSpeed > 0) {
+  // vx / r * r can differ from vx by a few ulps even at natural roll.
+  const roundoff = 4 * Number.EPSILON * Math.max(1, Math.abs(ball.vx), Math.abs(ball.vy));
+  if (slipSpeed > roundoff) {
     const slidingDecel = slideFriction * gravity;
-    if (slidingDecel === 0) return ball;
+    if (slidingDecel === 0) {
+      if (move) { ball.x += ball.vx * dt; ball.y += ball.vy * dt; }
+      return ball;
+    }
     const timeToRoll = (2 / 7) * slipSpeed / slidingDecel;
     const slidingTime = Math.min(dt, timeToRoll);
     // The 2/7 impulse cap prevents overshooting zero slip through roundoff.
     const impulseScale = Math.min(slidingDecel * slidingTime / slipSpeed, 2 / 7);
     const dvx = -ux * impulseScale;
     const dvy = -uy * impulseScale;
+    if (move) {
+      ball.x += (ball.vx + dvx * 0.5) * slidingTime;
+      ball.y += (ball.vy + dvy * 0.5) * slidingTime;
+    }
     ball.vx += dvx;
     ball.vy += dvy;
     ball.wx += (5 / (2 * r)) * dvy;
@@ -62,7 +85,14 @@ export function applyClothFriction(ball, dt, {
   }
 
   const speed = Math.hypot(ball.vx, ball.vy);
-  const nextSpeed = Math.max(0, speed - rollFriction * gravity * rollingTime);
+  const rollingDecel = rollFriction * gravity;
+  const nextSpeed = Math.max(0, speed - rollingDecel * rollingTime);
+  if (move && speed > 0) {
+    const movingTime = nextSpeed > 0 ? rollingTime : speed / rollingDecel;
+    const scale = 0.5 * (1 + nextSpeed / speed) * movingTime;
+    ball.x += ball.vx * scale;
+    ball.y += ball.vy * scale;
+  }
   if (nextSpeed === 0) {
     ball.vx = 0;
     ball.vy = 0;
