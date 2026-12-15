@@ -1,6 +1,6 @@
 // The Pages build replaces this with the commit SHA so each release gets a
 // fresh all-or-nothing shell. An open session keeps its matching modules.
-const RELEASE = '6a662506b9f08ede94d9237c6c71e99715d1e297';
+const RELEASE = '6179b09eeafc86d0058d46a255287a8b2ab845cf';
 const scope = new URL(self.registration.scope);
 const cachePrefix = 'billiard-tool-shell:' + scope.href + ':';
 const cacheName = cachePrefix + RELEASE;

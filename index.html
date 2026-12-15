@@ -414,7 +414,7 @@ import {
 } from './mirror-method.mjs';
 import { calcSquirtAngle, calcInitialSideOmega } from './side-spin-physics.mjs';
 import { stepSimulation } from './simulation-step.mjs';
-import { analyzeTablePhoto, findBestPhotoRoute, rectifyTableImage, detectBallsOnTable } from './photo-detection.mjs';
+import { analyzeTablePhoto, findBestPhotoRoute } from './photo-detection.mjs';
 import {
   createPhotoSession, createManualPhotoSession, photoLayoutIssue, tableToImagePoint, movePhotoCorner, movePhotoMarker,
   addPhotoMarker, removePhotoMarker, setCueMarker, toggleLegalTarget, buildPhotoScene,
@@ -1640,6 +1640,14 @@ function simulationResultLabel(result) {
   return result.success ? '指定袋进球 ✓' : '未进球';
 }
 
+function firstCueRailLabel(impact) {
+  if (!impact || ![impact.speedIn, impact.speedOut, impact.angleIn, impact.angleOut].every(Number.isFinite)) return '';
+  const speed = value => (value / 1000).toFixed(2);
+  const degrees = value => (value * 180 / Math.PI).toFixed(1);
+  const rail = railNames[impact.rail];
+  return `母球首碰${rail ? rail + '库' : '库'}（模拟）：球速 ${speed(impact.speedIn)} → ${speed(impact.speedOut)} m/s；相对库边法线 ${degrees(impact.angleIn)}° → ${degrees(impact.angleOut)}°（0° 为正撞）。`;
+}
+
 function stopSimulation(finalResult) {
   if (simFrameId !== null) cancelAnimationFrame(simFrameId);
   simFrameId = null;
@@ -1651,9 +1659,12 @@ function stopSimulation(finalResult) {
   if (finalResult) {
     btn.textContent = '再次模拟';
     const route = customRoute || calculatedRoutes[selectedRouteIndex];
-    if (route) route.simulationAssessment = finalResult.success
-      ? `模拟通过：在 ${cueSpeed} m/s、${cueHeight === 'high' ? '高杆' : cueHeight === 'low' ? '低杆' : '中杆'}、${cueSpin === 'left' ? '左赛' : cueSpin === 'right' ? '右赛' : '无赛'}设置下进入指定袋。模拟结果不是实际进球率。`
-      : `模拟未通过：${simulationResultLabel(finalResult)}。这条几何路线只保留为参考，请调整速度、杆法或选择其他路线。`;
+    if (route) {
+      const outcome = finalResult.success
+        ? `模拟通过：出杆 ${cueSpeed} m/s、${cueHeight === 'high' ? '高杆' : cueHeight === 'low' ? '低杆' : '中杆'}、${cueSpin === 'left' ? '左赛' : cueSpin === 'right' ? '右赛' : '无赛'}，进入指定袋。模拟结果不是实际进球率。`
+        : `模拟未通过：${simulationResultLabel(finalResult)}。这条几何路线只保留为参考，请调整速度、杆法或选择其他路线。`;
+      route.simulationAssessment = [outcome, firstCueRailLabel(finalResult.firstCueRail)].filter(Boolean).join(' ');
+    }
     updateInfo();
   } else {
     btn.textContent = '模拟验证';
@@ -1716,6 +1727,7 @@ function runSimulation(route) {
   let cueContactedTarget = false;
   let firstContact = null;
   const cueRails = [];
+  let firstCueRail = null;
   // A manually adjusted aim can take a different path. Check it against
   // the player's original choice, not the retraced line used to launch it.
   const expectedRails = [...(calculatedRoutes[selectedRouteIndex]?.sequence ?? route.sequence ?? [])];
@@ -1730,7 +1742,7 @@ function runSimulation(route) {
     return {
       targetPocketed: !!targetPocket, cueScratched: cuePocketed, cueContactedTarget,
       wrongPocket: !!targetPocket && !correctPocket,
-      wrongFirstContact, wrongCushionSequence, cueRails: [...cueRails],
+      wrongFirstContact, wrongCushionSequence, cueRails: [...cueRails], firstCueRail,
       success: !!correctPocket && cueContactedTarget && !wrongFirstContact &&
         !wrongCushionSequence && !cuePocketed && !timedOut,
       timedOut,
@@ -1749,8 +1761,11 @@ function runSimulation(route) {
     points.push({ x: ball.x, y: ball.y });
   }
   const hooks = {
-    onCushion(ball, name, speed) {
-      if (ball.type === 'cue' && !firstContact) cueRails.push(name);
+    onCushion(ball, name, speed, impact) {
+      if (ball.type === 'cue') {
+        if (!firstContact) cueRails.push(name);
+        if (!firstCueRail && impact) firstCueRail = { ...impact, rail: name };
+      }
       recordPosition(ball);
       playCushionSound(speed * 0.5);
     },
@@ -2048,11 +2063,11 @@ function redetectPhotoBalls() {
   if (!photoSourceImage || !photoSession || photoDrag) return;
   try {
     photoLoading.hidden = false;
-    const rectified = rectifyTableImage(photoSourceImage, photoSession.quad, 760, 380);
-    const detected = detectBallsOnTable(rectified);
+    const analysis = analyzeTablePhoto(photoSourceImage, { quad: photoSession.quad });
+    const detected = analysis.balls;
     const previous = photoSnapshot();
     photoSession = createPhotoSession(photoSourceImage, { quad: photoSession.quad, balls: detected });
-    photoAnalysis = { warnings: detected.length ? [] : ['未识别到球心，请手动补球或撤销重识别。'] };
+    photoAnalysis = { warnings: detected.length ? analysis.warnings : ['未识别到球心，请手动补球或撤销重识别。'] };
     photoSelectedMarkerId = null;
     savePhotoEdit(previous);
     setPhotoEditMode(detected.length ? 'move' : 'add');
@@ -2239,7 +2254,8 @@ function updateInfo() {
   const horizontal = side === 'top' || side === 'bottom';
   const reference = first && side ? '首库：' + railNames[side] + '库距' + (horizontal ? '左' : '上') +
     '端 ' + Math.round(horizontal ? first.x : first.y) + ' mm' : '';
-  document.getElementById('routeSummary').textContent = reference ? reference + ' · 查看说明' : '查看路线说明';
+  document.getElementById('routeSummary').textContent = simResult && firstCueRailLabel(simResult.firstCueRail)
+    ? '查看首库球速与角度' : reference ? reference + ' · 查看说明' : '查看路线说明';
   document.getElementById('routeAdvice').textContent = route
     ? [route.simulationAssessment, customRoute ? '调整后的路径仅显示首次接触及目标球方向，按原路线碰库顺序验证。'
         : route.explanation, '几何参考不等于实际进球率。可拖动首个碰库点微调。'].filter(Boolean).join(' ')
@@ -2408,7 +2424,7 @@ function loadDemo() {
   pushUndo();
   invalidateLayout();
   balls = [
-    { type: 'cue', x: 940, y: 660 }, { type: 'target', x: 1900, y: 750 },
+    { type: 'cue', x: 870, y: 660 }, { type: 'target', x: 1900, y: 750 },
     { type: 'obstacle', x: 1130, y: 560 }, { type: 'obstacle', x: 1320, y: 960 },
   ];
   pocketTarget = { x: TABLE_W, y: TABLE_H };
