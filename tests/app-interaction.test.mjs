@@ -11,6 +11,38 @@ describe('table editor and aim dialog', () => {
     assert.equal(app.run('simResult?.success'), true);
   });
 
+  it('labels simulated first-cushion speed and incidence separately from launch speed', async () => {
+    const app = await createApp();
+    app.run(`loadDemo(); stopSimulation({
+      success:true,
+      firstCueRail:{ rail:'top', speedIn:2490, speedOut:1900, angleIn:Math.PI/6, angleOut:Math.PI/4 }
+    });`);
+    assert.match(app.element('routeAdvice').textContent, /出杆 3 m\/s/);
+    assert.match(app.element('routeAdvice').textContent, /母球首碰上库（模拟）：球速 2\.49 → 1\.90 m\/s/);
+    assert.match(app.element('routeAdvice').textContent, /法线 30\.0° → 45\.0°/);
+    assert.equal(app.element('routeSummary').textContent, '查看首库球速与角度');
+    app.run('shotSettingsChanged()');
+    assert.doesNotMatch(app.element('routeAdvice').textContent, /2\.49/);
+  });
+
+  it('compares rebound angles at two speeds on the same line and tip offset', async () => {
+    async function firstImpact(speed, side) {
+      const app = await createApp();
+      app.run(`loadDemo(); cueSpeed = ${speed}; cueSpin = '${side}'; syncFaceFromCue(); runSimulation(calculatedRoutes[0]);`);
+      for (let frame = 1; frame <= 320 && app.run('simRunning'); frame++) app.tick(frame * 100);
+      const entry = app.run('simResult?.firstCueRail');
+      assert.equal(entry?.rail, 'left');
+      return entry;
+    }
+    const fast = await firstImpact(6, 'right');
+    const slow = await firstImpact(2, 'right');
+    assert.ok(fast.speedIn > slow.speedIn * 2);
+    assert.ok(Math.abs(fast.angleIn - slow.angleIn) < 0.001);
+    assert.ok(Math.abs(fast.angleOut - slow.angleOut) > Math.PI / 180);
+    const centered = await firstImpact(6, 'none');
+    assert.ok(Math.abs(centered.angleIn - centered.angleOut) < 1e-8);
+  });
+
   it('restores a calculated demo, selection and redo history until the next edit', async () => {
     const { run, element } = await createApp();
     run('loadDemo()');

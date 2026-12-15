@@ -223,6 +223,11 @@ async function precisionShot(page) {
   await page.waitForFunction(() => window.__app.simRunning);
   await page.waitForFunction(() => !window.__app.simRunning, null, { timeout: 20_000 });
   assert.match(await page.locator('#routeInfo').innerText(), /指定袋进球/);
+  const summary = page.locator('#routeSummary');
+  assert.equal(await summary.innerText(), '查看首库球速与角度');
+  if (!await page.locator('#routeDetails').evaluate(node => node.open)) await summary.click();
+  assert.match(await page.locator('#routeAdvice').innerText(), /母球首碰上库（模拟）：球速 [0-9.]+ → [0-9.]+ m\/s；相对库边法线 [0-9.]+° → [0-9.]+°/);
+
 }
 
 async function verifyManualPhoto(page, mobile) {
