@@ -96,10 +96,12 @@ export function calcInitialSideOmega(spinSign, speed) {
  * @returns {number} New sideOmega after decay
  */
 export function decaySideOmega(sideOmega, dt) {
-  if (Math.abs(sideOmega) < 0.01) return 0;
-  // Exponential decay: omega *= exp(-k * dt) ≈ 1 - k*dt for small dt
-  const factor = Math.exp(-PHYS_SIDE_SPIN_DECAY * dt);
-  return sideOmega * factor;
+  // A zero-time contact must not consume spin. Apply the deadband to the
+  // resulting value, so splitting a step at an unrelated contact cannot
+  // change which side of the threshold the next rebound sees.
+  if (dt <= 0) return sideOmega;
+  const next = sideOmega * Math.exp(-PHYS_SIDE_SPIN_DECAY * dt);
+  return Math.abs(next) < 0.01 ? 0 : next;
 }
 
 /**

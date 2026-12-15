@@ -26,11 +26,23 @@ export function sanitizeScene(input) {
   }
   if (input.balls.filter(ball => ball.type === 'cue').length > 1 ||
       input.balls.filter(ball => ball.type === 'target').length > 1) throw new Error('球位角色无效');
+  if (input.balls.some((ball, i) => input.balls.slice(0, i).some(other =>
+      Math.hypot(other.x - ball.x, other.y - ball.y) < 2 * BALL_R - 1e-6))) {
+    throw new Error('保存的球位重叠');
+  }
   if (!validPocket(input.pocketTarget)) throw new Error('保存的袋口无效');
   if (!Number.isInteger(input.cushionCount) || input.cushionCount < 1 || input.cushionCount > 5) throw new Error('颗星数无效');
   if (!finite(input.cueSpeed) || input.cueSpeed < 1 || input.cueSpeed > 10) throw new Error('出杆速度无效');
   if (!HEIGHTS.has(input.cueHeight) || !SPINS.has(input.cueSpin)) throw new Error('杆法设置无效');
+  // Legacy scenes only had the three-by-three presets. Keep those readable,
+  // but never silently quantize a precisely placed tip after a page reload.
+  const { cueFaceHitX: x, cueFaceHitY: y } = input;
+  const hasTip = x !== undefined || y !== undefined;
+  if (hasTip && (!finite(x) || !finite(y) || Math.hypot(x - .5, y - .5) > .5 + 1e-9)) {
+    throw new Error('击球点超出球面');
+  }
   return {
+    ...(hasTip ? { cueFaceHitX: x, cueFaceHitY: y } : {}),
     balls: input.balls.map(ball => ({ x: ball.x, y: ball.y, type: ball.type })),
     pocketTarget: input.pocketTarget ? { x: input.pocketTarget.x, y: input.pocketTarget.y } : null,
     cushionCount: input.cushionCount,

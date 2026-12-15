@@ -1,0 +1,5 @@
+# Local OS and test output; never part of the static site.
+.DS_Store
+node_modules/
+playwright-report/
+test-results/

@@ -2,6 +2,8 @@
 // Extracted from index.html for testability and modularity.
 // No DOM dependencies. Units: logical mm (2540 x 1270 table).
 
+import { PHYS_CUSHION_E_LOW } from './side-spin-physics.mjs';
+
 // Table dimensions (shared constants)
 export const TABLE_W = 2540;
 export const TABLE_H = 1270;
@@ -103,27 +105,11 @@ export function pointOnCushionSegment(pt, cushion) {
         pt.y < Math.min(cushion.y1, cushion.y2) - GEOMETRY_EPS ||
         pt.y > Math.max(cushion.y1, cushion.y2) + GEOMETRY_EPS) return false;
   }
-  if (cushion.horiz) {
-    const sideX = TABLE_W / 2;
-    const gaps = [
-      { x: 0, r: POCKET_R },
-      { x: TABLE_W, r: POCKET_R },
-      { x: sideX, r: SIDE_POCKET_R },
-    ];
-    for (const gap of gaps) {
-      if (Math.abs(pt.x - gap.x) < gap.r + BALL_R) return false;
-    }
-    return true;
-  } else {
-    const gaps = [
-      { y: 0, r: POCKET_R },
-      { y: TABLE_H, r: POCKET_R },
-    ];
-    for (const gap of gaps) {
-      if (Math.abs(pt.y - gap.y) < gap.r + BALL_R) return false;
-    }
-    return true;
-  }
+  const along = cushion.horiz ? pt.x : pt.y;
+  const end = cushion.horiz ? TABLE_W : TABLE_H;
+  const jawMargin = POCKET_R + BALL_R - GEOMETRY_EPS;
+  if (along < jawMargin || end - along < jawMargin) return false;
+  return !cushion.horiz || Math.abs(along - TABLE_W / 2) >= SIDE_POCKET_R + BALL_R - GEOMETRY_EPS;
 }
 
 /**
@@ -157,7 +143,7 @@ export function targetPathClearsCushions(targetBall, pocketTarget) {
     Math.abs(p.x - pocketTarget.x) < GEOMETRY_EPS &&
     Math.abs(p.y - pocketTarget.y) < GEOMETRY_EPS
   );
-  if (!pocket) return false;
+  if (!pocket || pocketAtPoint(targetBall)) return false;
 
   const dx = pocket.x - targetBall.x, dy = pocket.y - targetBall.y;
   for (const cushion of GHOST_CUSHIONS) {
@@ -182,6 +168,12 @@ export function targetPathClearsCushions(targetBall, pocketTarget) {
   return true;
 }
 
+function validateCushionCount(n) {
+  if (!Number.isInteger(n) || n < 0 || n > 5) {
+    throw new RangeError('Cushion count must be an integer from 0 to 5');
+  }
+}
+
 /**
  * Generate all valid cushion sequences of length n.
  * Consecutive same-cushion hits are excluded.
@@ -189,9 +181,7 @@ export function targetPathClearsCushions(targetBall, pocketTarget) {
  * @returns {number[][]} Array of sequences (each sequence is an array of cushion indices 0-3)
  */
 export function generateCushionSequences(n) {
-  if (!Number.isInteger(n) || n < 0 || n > 5) {
-    throw new RangeError('Cushion count must be an integer from 0 to 5');
-  }
+  validateCushionCount(n);
   const indices = [0, 1, 2, 3]; // top, bottom, left, right
   const result = [];
 
@@ -247,125 +237,143 @@ export function pathHitsObstacle(points, obstacles, safeDist) {
   return false;
 }
 
+// Unfold the *ball-center* rectangle, not the visible table. Reversing an
+// odd-numbered tile makes a straight line in the tiling fold into specular
+// reflections. A shot with n rebounds ends in exactly one of the 4n tiles
+// with |column| + |row| = n. No need to enumerate 4 * 3^(n-1) rail strings.
+const SPAN_X = TABLE_W - 2 * BALL_R;
+const SPAN_Y = TABLE_H - 2 * BALL_R;
+
+function unfoldedCoordinate(value, tile, span) {
+  const local = value - BALL_R;
+  return BALL_R + tile * span + (tile % 2 === 0 ? local : span - local);
+}
+
+function foldedCoordinate(value, span) {
+  const phase = Math.abs((value - BALL_R) % (2 * span));
+  return BALL_R + Math.min(phase, 2 * span - phase);
+}
+
+function addCrossings(crossings, tile, span, origin, delta, firstRail) {
+  for (let i = 0; i < Math.abs(tile); i++) {
+    const boundary = BALL_R + (tile > 0 ? i + 1 : -i) * span;
+    // The two opposite rails alternate every time we cross this axis.
+    crossings.push({ t: (boundary - origin) / delta, rail: firstRail ^ (i & 1) });
+  }
+}
+
+function traceImage(cue, ghost, column, row) {
+  const dx = unfoldedCoordinate(ghost.x, column, SPAN_X) - cue.x;
+  const dy = unfoldedCoordinate(ghost.y, row, SPAN_Y) - cue.y;
+  const cueDist = Math.hypot(dx, dy);
+  if (cueDist <= GEOMETRY_EPS) return null;
+
+  const crossings = [];
+  addCrossings(crossings, column, SPAN_X, cue.x, dx, column > 0 ? 3 : 2);
+  addCrossings(crossings, row, SPAN_Y, cue.y, dy, row > 0 ? 1 : 0);
+  crossings.sort((a, b) => a.t - b.t);
+
+  const cushionPoints = [], sequence = [];
+  let previous = 0;
+  for (const { t, rail } of crossings) {
+    // A frozen start, simultaneous corner hit, or contact at the ghost itself
+    // is not a separate rebound. Compare actual leg lengths, not a fraction
+    // of the whole shot; glancing, but nonzero, approaches remain legal.
+    if (!Number.isFinite(t) || (t - previous) * cueDist <= GEOMETRY_EPS ||
+        (1 - t) * cueDist <= GEOMETRY_EPS) return null;
+    const cushion = GHOST_CUSHIONS[rail];
+    const point = cushion.horiz
+      ? { x: foldedCoordinate(cue.x + dx * t, SPAN_X), y: cushion.y1 }
+      : { x: cushion.x1, y: foldedCoordinate(cue.y + dy * t, SPAN_Y) };
+    if (!pointOnCushionSegment(point, cushion)) return null;
+    previous = t;
+    cushionPoints.push(point);
+    sequence.push(cushion.name);
+  }
+  return { cushionPoints, sequence, cueDist };
+}
+
+/** Gap (mm) between a moving ball center and the nearest capture circle.
+ * Includes the whole segment, even if both endpoints are outside the pocket. */
+export function pocketClearance(points) {
+  let minimum = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    for (const pocket of POCKET_POSITIONS) {
+      const d2 = distToSegmentSq(pocket.x, pocket.y, a.x, a.y, b.x, b.y);
+      if (d2 < (minimum + pocket.r) ** 2) minimum = Math.sqrt(d2) - pocket.r;
+    }
+  }
+  return minimum;
+}
+
+// Under constant rolling deceleration the work needed for a leg scales with
+// its length. A no-english rebound retains e² of translational energy. Count
+// losses only for distance *after* each rail; this is a ranking proxy, not a
+// shot speed prediction. The advisor scores the cut angle separately.
+function rollingWorkDistance(cuePath, targetDist) {
+  let work = targetDist;
+  for (let i = cuePath.length - 1; i > 0; i--) {
+    const a = cuePath[i - 1], b = cuePath[i];
+    work += Math.hypot(b.x - a.x, b.y - a.y);
+    if (i > 1) work /= PHYS_CUSHION_E_LOW ** 2;
+  }
+  return work;
+}
+
 /**
- * Calculate all valid kick routes from cue ball to ghost ball via n cushions.
- * Uses the classic mirror method.
- *
- * @param {{ x: number, y: number }} cueBall
- * @param {{ x: number, y: number }} targetBall
- * @param {{ x: number, y: number }} pocketTarget
- * @param {{ x: number, y: number, type: string }[]} obstacles
- * @param {number} cushionCount - Number of cushions (1-5)
- * @returns {object[]} Array of valid routes, sorted by distance
+ * Calculate specular kick routes, in order of effective rolling distance.
+ * Distances are in mm, angleDiff in radians. points ends in the ghost center
+ * followed by the pocket for drawing. The target actually starts at its own
+ * center, so totalDist must NOT include the 57.15 mm ghost-to-target gap.
  */
 export function calculateKickRoutes(cueBall, targetBall, pocketTarget, obstacles, cushionCount, options = {}) {
-  const safeDist = BALL_R * 2.2;
-
   if (!isPlayableBallCenter(cueBall) || !isPlayableBallCenter(targetBall) ||
-      !isFinitePoint(pocketTarget)) return [];
-  if (!targetPathClearsCushions(targetBall, pocketTarget)) return [];
-
-  // Ghost ball position
+      !isFinitePoint(pocketTarget) || !Array.isArray(obstacles) ||
+      !obstacles.every(isPlayableBallCenter)) return [];
+  if (!targetPathClearsCushions(targetBall, pocketTarget) || pocketAtPoint(cueBall)) return [];
   const ghost = calcGhostBall(targetBall, pocketTarget);
   if (!isPlayableBallCenter(ghost)) return [];
+  validateCushionCount(cushionCount);
 
-  const sequences = generateCushionSequences(cushionCount);
+  // Hard collision constraints use the actual ball diameter. Small positive
+  // clearances are difficult, not impossible; the advisor penalizes them.
+  const diameter = BALL_R * 2 - GEOMETRY_EPS;
+  if (Math.hypot(targetBall.x - cueBall.x, targetBall.y - cueBall.y) < diameter ||
+      pathHitsObstacle([targetBall, pocketTarget], obstacles, diameter)) return [];
+  const targetDist = Math.hypot(pocketTarget.x - targetBall.x, pocketTarget.y - targetBall.y);
+  const pocketAngle = Math.atan2(pocketTarget.y - targetBall.y, pocketTarget.x - targetBall.x);
   const validRoutes = [];
 
-  for (const seq of sequences) {
-    // Build mirrored targets (work backwards from ghost ball)
-    let mirrorX = ghost.x, mirrorY = ghost.y;
-    const mirroredTargets = [{ x: mirrorX, y: mirrorY }];
+  for (let column = -cushionCount; column <= cushionCount; column++) {
+    const rows = cushionCount - Math.abs(column);
+    for (const row of rows ? [-rows, rows] : [0]) {
+      const trace = traceImage(cueBall, ghost, column, row);
+      if (!trace) continue;
+      const { cushionPoints, sequence, cueDist } = trace;
+      const last = cushionPoints.at(-1) || cueBall;
+      const approach = Math.atan2(ghost.y - last.y, ghost.x - last.x);
+      let angleDiff = Math.abs(approach - pocketAngle);
+      if (angleDiff > Math.PI) angleDiff = 2 * Math.PI - angleDiff;
+      // Preserve the training tool's conservative 50.4° maximum cut.
+      if (angleDiff > Math.PI * 0.28) continue;
 
-    for (let i = seq.length - 1; i >= 0; i--) {
-      const gc = GHOST_CUSHIONS[seq[i]];
-      const ref = reflectPoint(mirrorX, mirrorY, gc);
-      mirrorX = ref.x;
-      mirrorY = ref.y;
-      mirroredTargets.unshift({ x: mirrorX, y: mirrorY });
+      const points = [{ x: cueBall.x, y: cueBall.y }, ...cushionPoints];
+      if (pathHitsObstacle(points, [targetBall], diameter)) continue;
+      points.push({ ...ghost });
+      if (pathHitsObstacle(points, obstacles, diameter)) continue;
+      const pocketClearanceMm = pocketClearance(points);
+      if (pocketClearanceMm < -GEOMETRY_EPS) continue;
+
+      const effectiveDist = rollingWorkDistance(points, targetDist);
+      points.push({ x: pocketTarget.x, y: pocketTarget.y });
+      validRoutes.push({
+        points, cushionPoints, sequence, angleDiff, cueDist, targetDist,
+        totalDist: cueDist + targetDist, effectiveDist, pocketClearanceMm,
+      });
     }
-
-    // Unfold: from cueBall, trace through cushions
-    let currentX = cueBall.x, currentY = cueBall.y;
-    const hitPoints = [];
-    const allPoints = [{ x: currentX, y: currentY }];
-    let valid = true;
-
-    for (let i = 0; i < seq.length; i++) {
-      const gc = GHOST_CUSHIONS[seq[i]];
-      const target = mirroredTargets[i];
-
-      const inter = lineIntersection(
-        currentX, currentY, target.x, target.y,
-        gc.x1, gc.y1, gc.x2, gc.y2
-      );
-
-      if (!inter) { valid = false; break; }
-      if (!pointOnCushionSegment(inter, gc)) { valid = false; break; }
-      if (inter.t < 0 || inter.t > 1.05) { valid = false; break; }
-
-      hitPoints.push({ x: inter.x, y: inter.y });
-      allPoints.push({ x: inter.x, y: inter.y });
-      currentX = inter.x;
-      currentY = inter.y;
-    }
-
-    if (!valid) continue;
-
-    // The target is also an obstacle until every requested cushion has been hit.
-    // Checking only the red obstacles permits routes that hit the target early.
-    if (pathHitsObstacle(allPoints, [targetBall], BALL_R * 2)) continue;
-
-    // Last segment: hit point → ghost ball → pocket
-    allPoints.push({ x: ghost.x, y: ghost.y });
-    allPoints.push({ x: pocketTarget.x, y: pocketTarget.y });
-
-    // Check obstacle collisions for cue ball path
-    const cuePath = allPoints.slice(0, allPoints.length - 1);
-    if (pathHitsObstacle(cuePath, obstacles, safeDist)) continue;
-
-    // Check obstacle collisions for target ball path
-    const tgtPath = [
-      { x: targetBall.x, y: targetBall.y },
-      { x: pocketTarget.x, y: pocketTarget.y }
-    ];
-    if (pathHitsObstacle(tgtPath, obstacles, safeDist)) continue;
-
-    // Calculate total distance
-    let totalDist = 0;
-    for (let i = 0; i < allPoints.length - 1; i++) {
-      const dx = allPoints[i + 1].x - allPoints[i].x;
-      const dy = allPoints[i + 1].y - allPoints[i].y;
-      totalDist += Math.sqrt(dx * dx + dy * dy);
-    }
-
-    // Check approach angle
-    const lastSeg = allPoints[allPoints.length - 3];
-    const ghostSeg = allPoints[allPoints.length - 2];
-    const approachAngle = Math.atan2(ghostSeg.y - lastSeg.y, ghostSeg.x - lastSeg.x);
-    const pocketAngle = Math.atan2(
-      pocketTarget.y - targetBall.y, pocketTarget.x - targetBall.x
-    );
-    let angleDiff = Math.abs(approachAngle - pocketAngle);
-    if (angleDiff > Math.PI) angleDiff = 2 * Math.PI - angleDiff;
-    if (angleDiff > Math.PI * 0.28) continue;
-
-    validRoutes.push({
-      points: allPoints,
-      cushionPoints: hitPoints,
-      totalDist,
-      angleDiff,
-      sequence: seq.map(i => CUSHIONS[i].name),
-      // Energy-aware scoring: each cushion bounce loses ~28% energy (restitution 0.72)
-      // effectiveDist estimates the "felt" distance accounting for energy loss
-      effectiveDist: totalDist / Math.pow(0.83, seq.length),
-    });
   }
-
-  // Sort by energy-aware effective distance (prefer routes that maintain more energy)
   validRoutes.sort((a, b) => a.effectiveDist - b.effectiveDist);
-
   const requestedLimit = Number.isInteger(options.limit) ? options.limit : 5;
-  const limit = Math.max(1, Math.min(50, requestedLimit));
-  return validRoutes.slice(0, limit);
+  return validRoutes.slice(0, Math.max(1, Math.min(50, requestedLimit)));
 }

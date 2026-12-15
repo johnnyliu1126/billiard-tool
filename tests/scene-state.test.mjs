@@ -31,6 +31,23 @@ describe('scene persistence', () => {
     assert.deepEqual(loadScene(storage), SCENE);
   });
 
+  it('preserves a custom continuous tip setting, not just its coarse preset', () => {
+    const storage = memoryStorage();
+    const precise = { ...SCENE, cueFaceHitX: .701, cueFaceHitY: .785 };
+    assert.equal(saveScene(storage, precise), true);
+    assert.deepEqual(loadScene(storage), precise);
+    assert.equal(saveScene(storage, { ...SCENE, cueFaceHitX: 0 }), false);
+    assert.equal(saveScene(storage, { ...SCENE, cueFaceHitX: 0, cueFaceHitY: 0 }), false);
+    assert.deepEqual(loadScene(storage), precise);
+  });
+
+  it('rejects overlapping balls but accepts tangent pairs', () => {
+    const tangent = [{ x: 400, y: 500, type: 'cue' }, { x: 457.15, y: 500, type: 'target' }];
+    assert.deepEqual(sanitizeScene({ ...SCENE, balls: tangent }).balls, tangent);
+    tangent[1].x -= 0.1;
+    assert.throws(() => sanitizeScene({ ...SCENE, balls: tangent }), /重叠/);
+  });
+
   it('ignores corrupt or out-of-range saved data', () => {
     const storage = memoryStorage();
     storage.setItem('billiard-tool.scene.v1', '{broken');
